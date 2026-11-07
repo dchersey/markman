@@ -134,6 +134,71 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         assert len(app.get_windows()) == 2
         assert any(w.path.name == "other file.md" for w in app.get_windows())
         print("PASS anchor and relative Markdown links", flush=True)
+        state["window"] = app.open_path(ROOT / "tests/fixtures/copy.md")
+        later(check_copy, 1500)
+
+    # Copy hands back the Markdown source a selection covers: (name, first
+    # rendered text, last rendered text, expected clipboard text). A selection
+    # runs from the start of the first text to the end of the last; "*" selects all.
+    copy_source = (ROOT / "tests/fixtures/copy.md").read_text()
+    copy_cases = [
+        ("heading", "Title", "one", "# Title *one*"),
+        ("bold run", "bold", "bold", "**bold**"),
+        ("link", "link", "link", "[link](http://x.com/a.b)"),
+        ("code span", "a < b & c", "a < b & c", "`a < b & c`"),
+        ("escapes", "*escaped*", "*escaped*", "\\*escaped\\*"),
+        ("entities", "& \u00a9", "& \u00a9", "&amp; &copy;"),
+        ("part of a paragraph", "Para", "done.",
+         "Para with **bold**, `a < b & c`, a [link](http://x.com/a.b) and \\*escaped\\* plus &amp; &copy; done."),
+        ("list items", "item alpha", "gamma", "- item alpha\n  continued line\n- item **beta**\n  - nested `gamma`"),
+        ("continuation line", "continued line", "continued line", "continued line"),
+        ("nested item word", "nested", "nested", "  - nested"),
+        ("task item", "task delta", "task delta", "- [x] task delta"),
+        ("blockquote", "quoted line one", "line two", "> quoted line one\n> quoted line two"),
+        ("fenced code", "local", "print(x)", "```lua\nlocal x = 1\nprint(x)\n```"),
+        ("part of code", "print(x)", "print(x)", "print(x)"),
+        ("table cell", "v1", "v1", "`v1`"),
+        ("table cells", "Col A", "-5", "| Col A | Col B |\n| :--- | ---: |\n| `v1` | -5 |"),
+        ("across blocks", "line two", "local x = 1", "line two\n\n```lua\nlocal x = 1"),
+        ("inline html and hard break", "Text with", "next.", "Text with <kbd>Ctrl</kbd> and a hard break  \nnext."),
+        ("html block", "Hidden", "Hidden", "<details>\n<summary>More</summary>\nHidden text\n</details>"),
+        ("everything", "*", "*", copy_source.rstrip("\n")),
+    ]
+
+    def check_copy():
+        evaluate("""((cases) => {
+            const find = (needle) => {
+              const walker = document.createTreeWalker(document.getElementById('content'), NodeFilter.SHOW_TEXT);
+              for (let node; (node = walker.nextNode());) {
+                const i = node.data.indexOf(needle);
+                if (i >= 0) return [node, i];
+              }
+              throw new Error('not rendered: ' + needle);
+            };
+            const results = [];
+            for (const [name, from, to] of cases) {
+              const selection = document.getSelection();
+              if (from === '*') selection.selectAllChildren(document.body);
+              else {
+                const [n1, i1] = find(from), [n2, i2] = find(to);
+                selection.setBaseAndExtent(n1, i1, n2, i2 + to.length);
+              }
+              const data = new DataTransfer();
+              const event = new ClipboardEvent('copy', { clipboardData: data, cancelable: true, bubbles: true });
+              document.dispatchEvent(event);
+              results.push([name, event.defaultPrevented ? data.getData('text/plain') : null]);
+            }
+            document.getSelection().removeAllRanges();
+            return results;
+        })(%s)""" % json.dumps([case[:3] for case in copy_cases]), copied)
+
+    def copied(results):
+        expected = {name: want for name, _, _, want in copy_cases}
+        failures = [(name, got, expected[name]) for name, got in results if got != expected[name]]
+        for name, got, want in failures:
+            print(f"copy {name}: got {got!r}, want {want!r}", file=sys.stderr)
+        assert not failures, f"{len(failures)} copy cases failed"
+        print(f"PASS copy as Markdown source ({len(results)} selections)", flush=True)
         for window in app.get_windows():
             window.close()
         app.quit()

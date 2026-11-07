@@ -41,7 +41,8 @@ and appearance. Missing or temporarily unreadable files keep their last preview.
 Use **Ctrl+O** to open, **Ctrl+R** to reload, **Ctrl+W** to close,
 **Ctrl++ / Ctrl+-** to zoom and **Ctrl+0** to reset. Arrow keys, Page Up/Down,
 Space, Home and End scroll; **Alt+Up / Alt+Down** page, like Option+arrow on a
-Mac. **Alt+Shift+L** or **Ctrl+Shift+C** copies the document's path. If an
+Mac. **Ctrl+C** copies the selection as Markdown source (see Reading below).
+**Alt+Shift+L** or **Ctrl+Shift+C** copies the document's path. If an
 executable named `markman-copy-path` is on `PATH`, Markman passes it the
 absolute path and copies what it prints instead, so the path can be rewritten,
 for example relative to a project. The window menu offers Copy path and
@@ -137,6 +138,7 @@ The packaged app is `.build/Markman.app`. It can also be opened in Finder or cop
 - GitHub-style tables, task lists, fenced code, blockquotes, links, and images render offline. Remote images still need network access.
 - Relative local images and links to other Markdown files work. Web links open in your browser.
 - Open documents reload automatically about a second after a save, preserving scroll position, zoom, and theme. Atomic saves and deleting/recreating the file are supported; an unavailable file keeps its last readable preview.
+- **Copy** (⌘C, Ctrl+C on Linux) puts the selected part of the *Markdown source* on the clipboard, not the rendered text: headings keep their `#`, list items their markers, links their targets, code its fence. A selection that covers a whole bold run, link, list item or fenced block takes the markup with it; a part of a table copies as the whole table, a single cell as that cell's source. Select all and copy to get the document verbatim.
 - **⌘O** opens files, **⌘R** forces a reload, **⌘W** closes the window.
 - **⌘=** zooms in, **⌘-** zooms out, **⌘0** resets zoom.
 - Choose **View → System / Light / Dark** to change appearance. The default follows macOS.
