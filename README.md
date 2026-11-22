@@ -45,7 +45,24 @@ Mac. **Ctrl+C** copies the selection as Markdown source (see Reading below).
 **Alt+Shift+L** or **Ctrl+Shift+C** copies the document's path. If an
 executable named `markman-copy-path` is on `PATH`, Markman passes it the
 absolute path and copies what it prints instead, so the path can be rewritten,
-for example relative to a project. The window menu offers Copy path and
+for example relative to a project.
+
+Links can be followed from the keyboard, with the keys terminals such as foot
+use for the links on screen. **Ctrl+Shift+O** puts a short label on every link
+in view; typing a label opens that link and also copies it to the clipboard,
+since a link is often opened to be quoted next. **Ctrl+Shift+U** labels the
+same way and only copies. Escape, or any key that is not part of a label,
+leaves the labels. What a pick opens: a web or email link in the default
+application, a Markdown file in a new Markman window, a heading link by
+scrolling to it, and a folder or any other file in the desktop's default
+application for it. What is copied is the URL, or the absolute path of the file
+or folder (a missing path is copied and reported, not opened). If an executable
+named `markman-open-path` is on `PATH`, Markman passes it the folder or
+non-Markdown file instead of asking the desktop, so those can open however you
+prefer. Clicking a link is unchanged: it opens web, email, heading and Markdown
+links and copies nothing.
+
+The window menu offers Copy path, Open a link, Copy a link and
 System / Light / Dark appearance. System follows the appearance WebKit receives
 from the desktop; it does not import an Omarchy theme's custom palette.
 

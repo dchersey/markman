@@ -15,17 +15,24 @@ spec = importlib.util.spec_from_file_location("markman", os.environ.get("MARKMAN
 markman = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(markman)
 markman.load_gtk()
-from gi.repository import Gio, GLib
+from gi.repository import Gdk, Gio, GLib
 
 
 with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
     directory = Path(directory)
     document = directory / "document # ü.md"
     fixture = (ROOT / "tests/fixtures/rendering.md").read_text()
-    fixture += '\n[Other](other%20file.md)\n\n' + '\n\n'.join('Paragraph ' + str(i) for i in range(100))
+    fixture += ('\n[Other](other%20file.md) [Pixel](pixel.svg) [Site](https://example.org/page?x=1) '
+                '[Gone](missing/file.txt) [Inventory](#project-inventory)\n\n') + '\n\n'.join('Paragraph ' + str(i) for i in range(100))
     document.write_text(fixture)
     (directory / "other file.md").write_text("# Other document")
     shutil.copy(ROOT / "tests/fixtures/pixel.svg", directory / "pixel.svg")
+    # Stands in for a markman-open-path helper on PATH: records what it was given.
+    helper = directory / "bin/markman-open-path"
+    helper.parent.mkdir()
+    helper.write_text('#!/bin/sh\nprintf %s "$1" > "$(dirname "$0")/../opened.txt"\n')
+    helper.chmod(0o755)
+    os.environ["PATH"] = str(helper.parent) + os.pathsep + os.environ["PATH"]
     app = markman.application(markman.options([str(document)]))
     state = {"failed": False, "step": 0, "window": None}
 
@@ -199,6 +206,86 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
             print(f"copy {name}: got {got!r}, want {want!r}", file=sys.stderr)
         assert not failures, f"{len(failures)} copy cases failed"
         print(f"PASS copy as Markdown source ({len(results)} selections)", flush=True)
+        check_links()
+
+    # Link labels: one key labels the links in view, typing a label picks its
+    # link. "copy" copies it; "open" follows it and copies it as well.
+    def check_links():
+        window = state["window"] = next(w for w in app.get_windows() if w.path == document)
+        state["copied"] = []
+        window.copy_text = state["copied"].append
+        evaluate("document.querySelector('a[href=\"pixel.svg\"]').scrollIntoView({block: 'center'}); true",
+                 lambda _: later(lambda: label("copy", labels_drawn), 300))
+
+    def label(mode, then):
+        state["window"].label_links(mode)
+        later(then, 400)
+
+    def type_label(raw):
+        window = state["window"]
+        name = next(name for name, link in window.labels.items() if link["raw"] == raw)
+        for letter in name:
+            assert window.label_key(Gdk.unicode_to_keyval(ord(letter)), Gdk.ModifierType(0))
+        assert window.labels is None
+
+    def screen(callback):
+        evaluate("({labels: document.querySelectorAll('.markman-link-label').length,"
+                 " toast: document.getElementById('markman-toast')?.textContent || ''})", callback)
+
+    def labels_drawn():
+        def drawn(value):
+            labels = state["window"].labels
+            assert value["labels"] == len(labels) >= 5, (value, labels)
+            assert len({len(name) for name in labels}) == 1, labels
+            type_label("https://example.org/page?x=1")
+            assert state["copied"] == ["https://example.org/page?x=1"], state["copied"]
+            later(lambda: screen(url_copied), 200)
+        screen(drawn)
+
+    def url_copied(value):
+        assert value["labels"] == 0 and value["toast"] == "Copied https://example.org/page?x=1", value
+        label("copy", copy_fragment)
+
+    def copy_fragment():
+        type_label("#project-inventory")
+        assert state["copied"][-1] == f"{document}#project-inventory", state["copied"]
+        label("open", open_markdown)
+
+    def open_markdown():
+        before = len(app.get_windows())
+        type_label("other%20file.md")
+        assert len(app.get_windows()) == before + 1
+        assert state["copied"][-1] == str(directory / "other file.md"), state["copied"]
+        label("open", open_other)
+
+    def open_other():
+        type_label("pixel.svg")
+        assert state["copied"][-1] == str(directory / "pixel.svg"), state["copied"]
+        later(other_opened, 500)
+
+    def other_opened():
+        assert (directory / "opened.txt").read_text() == str(directory / "pixel.svg")
+        label("open", open_missing)
+
+    def open_missing():
+        type_label("missing/file.txt")
+        assert state["copied"][-1] == str(directory / "missing/file.txt"), state["copied"]
+        later(lambda: screen(missing_reported), 200)
+
+    def missing_reported(value):
+        assert value["toast"].startswith("Not found, path copied"), value
+        label("open", cancel)
+
+    def cancel():
+        window = state["window"]
+        copies = len(state["copied"])
+        assert window.label_key(Gdk.KEY_Escape, Gdk.ModifierType(0)) and window.labels is None
+        assert len(state["copied"]) == copies
+        later(lambda: screen(cancelled), 200)
+
+    def cancelled(value):
+        assert value["labels"] == 0, value
+        print("PASS link labels: copy, open (Markdown, other file, missing), cancel", flush=True)
         for window in app.get_windows():
             window.close()
         app.quit()
@@ -208,6 +295,6 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         later(configure)
 
     app.connect_after("activate", started)
-    GLib.timeout_add_seconds(30, lambda: (fail("timed out"), False)[1])
+    GLib.timeout_add_seconds(45, lambda: (fail("timed out"), False)[1])
     app.run([sys.argv[0]])
     sys.exit(1 if state["failed"] else 0)

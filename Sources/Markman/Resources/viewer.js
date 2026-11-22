@@ -288,3 +288,78 @@ document.addEventListener('copy', (event) => {
   event.preventDefault();
   event.clipboardData.setData('text/plain', markdown);
 });
+
+// ---- Link labels ---------------------------------------------------------
+//
+// For following links from the keyboard, the way terminals do it: the shell
+// asks for labels, every link in view gets a short one, and typing a label
+// picks its link. The shell owns the keys and what a pick does; this side
+// only draws, and says which link each label stands for.
+
+const LABEL_LETTERS = 'sadfjklewcmpgh';   // home row first
+
+function labelNames(count) {
+  // All the same length, so no label is the beginning of another.
+  let length = 1;
+  while (LABEL_LETTERS.length ** length < count) length++;
+  return Array.from({ length: count }, (_, index) => {
+    let name = '';
+    for (let i = 0, n = index; i < length; i++, n = Math.floor(n / LABEL_LETTERS.length)) {
+      name = LABEL_LETTERS[n % LABEL_LETTERS.length] + name;
+    }
+    return name;
+  });
+}
+
+window.markmanLinkLabels = {
+  // Label the links in view. Returns [{label, href, raw}]: href is resolved
+  // against the document, raw is the link as written.
+  show() {
+    this.hide();
+    const inView = (rect) => rect.width > 0 && rect.height > 0 &&
+      rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+    const links = [];
+    for (const anchor of document.querySelectorAll('#content a[href]')) {
+      const rect = [...anchor.getClientRects()].find(inView);
+      if (rect) links.push({ anchor, rect });
+    }
+    if (!links.length) return [];
+    const names = labelNames(links.length);
+    const layer = document.createElement('div');
+    layer.id = 'markman-link-labels';
+    links.forEach(({ rect }, index) => {
+      const label = document.createElement('span');
+      label.className = 'markman-link-label';
+      label.textContent = names[index];
+      label.style.left = `${rect.left + scrollX}px`;
+      label.style.top = `${rect.top + scrollY}px`;
+      layer.append(label);
+    });
+    document.body.append(layer);
+    return links.map(({ anchor }, index) => (
+      { label: names[index], href: anchor.href, raw: anchor.getAttribute('href') }));
+  },
+  // Fade the labels that no longer match what has been typed.
+  filter(typed) {
+    for (const label of document.querySelectorAll('.markman-link-label')) {
+      label.classList.toggle('dim', !label.textContent.startsWith(typed));
+    }
+  },
+  hide() {
+    document.getElementById('markman-link-labels')?.remove();
+  }
+};
+
+let toastTimer = 0;
+window.markmanToast = (text) => {
+  let toast = document.getElementById('markman-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'markman-toast';
+    toast.setAttribute('role', 'status');
+    document.body.append(toast);
+  }
+  toast.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.remove(), 2500);
+};

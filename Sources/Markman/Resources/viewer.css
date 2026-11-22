@@ -22,4 +22,8 @@ tbody tr:nth-child(even) { background:var(--stripe); }
 blockquote { color:var(--muted); border-left:3px solid var(--line); padding:0 1em; }
 img { max-width:100%; height:auto; } hr { border:0; border-top:1px solid var(--line); margin:1.6em 0; }
 input[type=checkbox] { margin-right:.5em; } li > p { margin-bottom:.4em; }
+#markman-link-labels { position:absolute; top:0; left:0; width:0; height:0; z-index:10; }
+.markman-link-label { position:absolute; transform:translate(-35%,-30%); font:700 12px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace; text-transform:uppercase; white-space:nowrap; background:#f2c744; color:#1f1a05; border:1px solid #8a6d0a; border-radius:3px; padding:0 4px; box-shadow:0 1px 2px rgba(0,0,0,.35); }
+.markman-link-label.dim { opacity:.25; }
+#markman-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); max-width:80%; z-index:11; background:var(--fg); color:var(--bg); font-size:13px; line-height:1.4; padding:6px 12px; border-radius:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 @media(max-width:600px) { body { padding:20px 18px 40px; } th,td { padding:8px; } }
