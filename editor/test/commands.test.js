@@ -236,3 +236,19 @@ test("an address is judged as a browser would read it", async () => {
     assert.equal(safeUrl(good), true, JSON.stringify(good));
   }
 });
+
+test("to-dos put off ([>], [~]) are read, kept as written, and reopened by a click", () => {
+  const text = "- [>] later\n- [~] some day\n- [-] dropped\n- [ ] open\n";
+  const doc = new Doc(text);
+  const tasks = [];
+  doc.state.doc.descendants((node) => { if (node.type.name === "list_item") tasks.push(node.attrs.task); });
+  assert.deepEqual(tasks, ["later", "someday", "obsolete", "open"]);
+  assert.equal(serializeDoc(doc.state.doc, doc.source).text, text);
+  // an edit to the list writes each item's mark back, not an escaped "[>]"
+  let at = null;
+  doc.state.doc.descendants((node, pos) => { if (at === null && node.type.name === "list_item" && node.attrs.task === "open") at = pos; });
+  assert.equal(doc.run(c.toggleTask(at, false)).markdown, "- [>] later\n- [~] some day\n- [-] dropped\n- [x] open\n");
+  at = null;
+  doc.state.doc.descendants((node, pos) => { if (at === null && node.type.name === "list_item" && node.attrs.task === "later") at = pos; });
+  assert.equal(doc.run(c.toggleTask(at, false)).markdown, "- [ ] later\n- [~] some day\n- [-] dropped\n- [x] open\n");
+});

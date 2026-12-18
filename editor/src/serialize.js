@@ -188,7 +188,7 @@ class Writer {
   }
 
   item(item, marker, tight) {
-    const box = { open: "[ ] ", done: "[x] ", obsolete: "[-] " }[item.attrs.task] || "";
+    const box = { open: "[ ] ", done: "[x] ", later: "[>] ", someday: "[~] ", obsolete: "[-] " }[item.attrs.task] || "";
     const pad = " ".repeat(marker.length + 1);
     let out = "", last = null;
     item.forEach((child) => {

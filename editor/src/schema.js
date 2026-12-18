@@ -72,7 +72,7 @@ const nodes = {
     toDOM: (node) => ["ol", { ...(node.attrs.start === 1 ? {} : { start: node.attrs.start }), ...(node.attrs.tight ? { "data-tight": "" } : {}) }, 0],
   },
 
-  // task: null (a plain item), "open", "done" or "obsolete"
+  // task: null (a plain item), "open", "done", "later" ([>]), "someday" ([~]) or "obsolete" ([-])
   list_item: {
     attrs: { task: { default: null } },
     content: "paragraph block*", defining: true,

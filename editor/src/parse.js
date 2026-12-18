@@ -134,11 +134,12 @@ class Reader {
     const items = token.items.map((item) => {
       let tokens = item.tokens.filter((t) => t.type !== "space" && t.type !== "checkbox");
       let task = item.task ? (item.checked ? "done" : "open") : null;
-      // "[-]" is an item that was dropped: Markdown's own lexer knows only [ ] and [x]
+      // "[>]" is put off for later, "[~]" for some day, "[-]" was dropped: Markdown's
+      // own lexer knows only [ ] and [x]
       if (!task && tokens[0] && (tokens[0].type === "text" || tokens[0].type === "paragraph")) {
-        const dropped = /^\[-\][ \t]+/.exec(tokens[0].text || "");
+        const dropped = /^\[([->~])\][ \t]+/.exec(tokens[0].text || "");
         if (dropped) {
-          task = "obsolete";
+          task = { "-": "obsolete", ">": "later", "~": "someday" }[dropped[1]];
           const rest = tokens[0].text.slice(dropped[0].length);
           tokens = [{ ...tokens[0], raw: rest, text: rest, tokens: marked.Lexer.lexInline(rest, { gfm: true, breaks: this.breaks }) }, ...tokens.slice(1)];
         }
