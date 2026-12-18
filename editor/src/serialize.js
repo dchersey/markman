@@ -255,12 +255,16 @@ export function blockMarkdown(node, source, options) {
   return new Writer(source, options).block(node);
 }
 
-/** A run of blocks (a copied selection, say) as Markdown. */
+/**
+ * A copied selection as Markdown: a run of blocks, or part of one line, which keeps
+ * its emphasis and the targets of its links.
+ */
 export function fragmentMarkdown(fragment, source) {
   const writer = new Writer(source, { reuse: false });
+  if (fragment.firstChild && !fragment.firstChild.isBlock) return writer.inline(fragment);
   const out = [];
-  fragment.forEach((node) => out.push(node.isBlock ? writer.block(node) : node.isText ? node.text : node.textContent));
-  return out.join(fragment.firstChild && fragment.firstChild.isBlock ? "\n\n" : "");
+  fragment.forEach((node) => out.push(writer.block(node)));
+  return out.join("\n\n");
 }
 
 const endBlank = (text) => (text.endsWith("\n\n") ? text : text.endsWith("\n") ? text + "\n" : text + "\n\n");

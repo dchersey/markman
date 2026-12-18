@@ -39,7 +39,30 @@ including atomic replacement and deletion/recreation, preserving scroll, zoom
 and appearance. Missing or temporarily unreadable files keep their last preview.
 
 Use **Ctrl+O** to open, **Ctrl+R** to reload, **Ctrl+W** to close,
-**Ctrl++ / Ctrl+-** to zoom and **Ctrl+0** to reset. The window menu offers
+**Ctrl++ / Ctrl+-** to zoom and **Ctrl+0** to reset. Arrow keys, Page Up/Down,
+Space, Home and End scroll; **Alt+Up / Alt+Down** page, like Option+arrow on a
+Mac. **Ctrl+C** copies the selection as Markdown source (see Reading below).
+**Alt+Shift+L** or **Ctrl+Shift+C** copies the document's path. If an
+executable named `markman-copy-path` is on `PATH`, Markman passes it the
+absolute path and copies what it prints instead, so the path can be rewritten,
+for example relative to a project.
+
+Links can be followed from the keyboard, with the keys terminals such as foot
+use for the links on screen. **Ctrl+Shift+O** puts a short label on every link
+in view; typing a label opens that link and also copies it to the clipboard,
+since a link is often opened to be quoted next. **Ctrl+Shift+U** labels the
+same way and only copies. Escape, or any key that is not part of a label,
+leaves the labels. What a pick opens: a web or email link in the default
+application, a Markdown file in a new Markman window, a heading link by
+scrolling to it, and a folder or any other file in the desktop's default
+application for it. What is copied is the URL, or the absolute path of the file
+or folder (a missing path is copied and reported, not opened). If an executable
+named `markman-open-path` is on `PATH`, Markman passes it the folder or
+non-Markdown file instead of asking the desktop, so those can open however you
+prefer. Clicking a link is unchanged: it opens web, email, heading and Markdown
+links and copies nothing.
+
+The window menu offers Copy path, Open a link, Copy a link and
 System / Light / Dark appearance. System follows the appearance WebKit receives
 from the desktop; it does not import an Omarchy theme's custom palette.
 
@@ -132,6 +155,7 @@ The packaged app is `.build/Markman.app`. It can also be opened in Finder or cop
 - GitHub-style tables, task lists, fenced code, blockquotes, links, and images render offline. Remote images still need network access.
 - Relative local images and links to other Markdown files work. Web links open in your browser.
 - Open documents reload automatically about a second after a save, preserving scroll position, zoom, and theme. Atomic saves and deleting/recreating the file are supported; an unavailable file keeps its last readable preview.
+- **Copy** (⌘C, Ctrl+C on Linux) puts the selected part of the *Markdown source* on the clipboard, not the rendered text: headings keep their `#`, list items their markers, links their targets, code its fence. A selection that covers a whole bold run, link, list item or fenced block takes the markup with it; a part of a table copies as the whole table, a single cell as that cell's source. Select all and copy to get the document verbatim.
 - **⌘O** opens files, **⌘R** forces a reload, **⌘W** closes the window.
 - **⌥⌘=** zooms in, **⌥⌘-** zooms out, **⌘0** resets zoom.
 - Choose **View → System / Light / Dark** to change appearance. The default follows macOS.
@@ -157,7 +181,9 @@ Click into the text and type. The document stays styled while you edit; the file
 - HTML, reference definitions and front matter are shown and kept exactly, but are not edited here.
 - Headings, list markers, to-do boxes and links are coloured; a `--css` stylesheet can set `--md-heading-1` … `--md-heading-4`, `--md-marker` and `--md-link`.
 
-The Linux prototype shows the same page read-only for now.
+Copying from the editor gives Markdown as well: whole blocks with their markers, part of a line with its emphasis and the targets of its links, and nothing but plain text on the clipboard. What you copy and paste back into Markman goes in exactly as it was.
+
+The Linux prototype shows the document without editing it for now, in the same colours.
 
 ### Working copies from other programs
 

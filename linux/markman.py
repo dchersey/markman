@@ -5,6 +5,8 @@ import argparse
 import json
 import mimetypes
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 from urllib.parse import unquote, urlsplit
 
@@ -51,6 +53,7 @@ def application(args):
             self.signature = self.file_signature()
             self.ready = False
             self.closed = False
+            self.labels = None      # label -> link while link labels are up
             super().__init__(application=app, title=path.name, default_width=1160, default_height=800)
             self.set_size_request(360, 280)
             self.set_icon_name("io.github.dchersey.Markman")
@@ -59,7 +62,8 @@ def application(args):
             open_button.connect("clicked", lambda *_: app.pick_files(self))
             header.pack_start(open_button)
             menu = Gio.Menu()
-            for title, action in (("Reload", "win.reload"), ("Zoom in", "win.zoom-in"),
+            for title, action in (("Copy path", "win.copy-path"), ("Open a link", "win.link-open"),
+                                  ("Copy a link", "win.link-copy"), ("Reload", "win.reload"), ("Zoom in", "win.zoom-in"),
                                   ("Zoom out", "win.zoom-out"), ("Reset zoom", "win.zoom-reset")):
                 menu.append(title, action)
             themes = Gio.Menu()
@@ -69,14 +73,9 @@ def application(args):
             header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
             self.set_titlebar(header)
             manager = WebKit.UserContentManager()
-            # The page is the same one the macOS app edits in. Here it only shows the
-            # document: saving is not built on Linux yet.
-            sources = ["window.markmanOptions = { editable: false };"]
-            sources += [(RESOURCES / name).read_text(encoding="utf-8")
-                        for name in ("marked.js", "purify.js", "editor.js", "viewer.js")]
-            for source in sources:
+            for name in ("marked.js", "purify.js", "viewer.js"):
                 manager.add_script(WebKit.UserScript.new(
-                    source,
+                    (RESOURCES / name).read_text(encoding="utf-8"),
                     WebKit.UserContentInjectedFrames.TOP_FRAME,
                     WebKit.UserScriptInjectionTime.END, None, None))
             self.web = WebKit.WebView(web_context=app.context, user_content_manager=manager)
@@ -87,7 +86,17 @@ def application(args):
             self.web.connect("permission-request", lambda _, request: (request.deny(), True)[1])
             self.web.connect("web-process-terminated", lambda *_: self.error("The web process stopped. Reopen this document."))
             self.set_child(self.web)
+            # Mac keyboards have no Page keys; Option+arrow pages there, so
+            # Alt+Up/Down page here. Plain arrows and Page keys are WebKit's own.
+            # While link labels are up, every key belongs to them.
+            keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+            keys.connect("key-pressed", self.key_pressed)
+            self.add_controller(keys)
+            self.web.grab_focus()
             for name, callback in {
+                "copy-path": lambda *_: self.copy_path(),
+                "link-open": lambda *_: self.label_links("open"),
+                "link-copy": lambda *_: self.label_links("copy"),
                 "reload": lambda *_: self.reload(force=True),
                 "close": lambda *_: self.close(),
                 "zoom-in": lambda *_: self.zoom(1.1),
@@ -97,8 +106,7 @@ def application(args):
                 action = Gio.SimpleAction.new(name, None)
                 action.connect("activate", callback)
                 self.add_action(action)
-            css = "\n".join((RESOURCES / name).read_text(encoding="utf-8")
-                            for name in ("editor.css", "viewer.css")) + "\n" + args.css
+            css = (RESOURCES / "viewer.css").read_text(encoding="utf-8") + "\n" + args.css
             # A user stylesheet avoids parsing custom CSS as HTML.
             manager.add_style_sheet(WebKit.UserStyleSheet.new(css,
                 WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserStyleLevel.USER, None, None))
@@ -142,6 +150,7 @@ def application(args):
                 self.render()
 
         def render(self):
+            self.end_labels()
             self.evaluate("window.renderMarkdown(" + json.dumps(self.markdown) + ")")
 
         def reload(self, force=False):
@@ -159,6 +168,132 @@ def application(args):
                 if force:
                     self.error(error)
             return GLib.SOURCE_CONTINUE
+
+        def copy_path(self):
+            # An executable named markman-copy-path on PATH may rewrite the
+            # path first (e.g. relative to a project); otherwise copy it as is.
+            text = str(self.path)
+            helper = shutil.which("markman-copy-path")
+            if helper:
+                try:
+                    result = subprocess.run([helper, text], capture_output=True, text=True, timeout=2)
+                    if result.returncode == 0 and result.stdout.strip():
+                        text = result.stdout.strip()
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            self.copy_text(text)
+
+        def copy_text(self, text):
+            self.get_clipboard().set(text)
+
+        def toast(self, text):
+            self.evaluate("window.markmanToast(" + json.dumps(text) + ")")
+
+        # Links from the keyboard, as terminals offer them: one key labels the
+        # links in view, and typing a label picks its link. "open" follows the
+        # link and also copies it, since a link is often opened to be quoted
+        # next; "copy" only copies.
+        def label_links(self, mode):
+            if not self.ready:
+                return
+            self.end_labels()
+            def labelled(value):
+                links = json.loads(value.to_json(0))
+                if not links:
+                    self.toast("No links in view")
+                    return
+                self.labels = {link["label"]: link for link in links}
+                self.label_mode, self.typed = mode, ""
+            self.evaluate("window.markmanLinkLabels.show()", labelled)
+
+        def end_labels(self):
+            if self.labels is not None:
+                self.labels = None
+                self.evaluate("window.markmanLinkLabels.hide()")
+
+        def label_key(self, keyval, state):
+            if keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R, Gdk.KEY_Control_L, Gdk.KEY_Control_R, Gdk.KEY_Alt_L,
+                          Gdk.KEY_Alt_R, Gdk.KEY_Super_L, Gdk.KEY_Super_R, Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+                          Gdk.KEY_Caps_Lock, Gdk.KEY_ISO_Level3_Shift):
+                return False
+            held = state & Gtk.accelerator_get_default_mod_mask() & ~Gdk.ModifierType.SHIFT_MASK
+            letter = chr(Gdk.keyval_to_unicode(keyval)).lower() if Gdk.keyval_to_unicode(keyval) else ""
+            typed = self.typed + letter
+            if held or not letter or not any(label.startswith(typed) for label in self.labels):
+                self.end_labels()           # Escape, or any key that is not part of a label
+            elif typed in self.labels:
+                link, mode = self.labels[typed], self.label_mode
+                self.end_labels()
+                self.pick_link(link, mode)
+            else:
+                self.typed = typed
+                self.evaluate("window.markmanLinkLabels.filter(" + json.dumps(typed) + ")")
+            return True
+
+        def link_target(self, raw, uri):
+            """What a link points at: ("fragment", id) within this document,
+            ("path", Path) for a local file or folder, else ("url", text)."""
+            target = urlsplit(uri)
+            base = urlsplit(self.base_uri)
+            if raw.startswith("~/"):
+                return "path", Path(unquote(urlsplit(raw).path)).expanduser()
+            if target.scheme == "markman-local" and target.netloc == "document":
+                if target.fragment and target.path == base.path:
+                    return "fragment", unquote(target.fragment)
+                return "path", Path(unquote(target.path))
+            if target.scheme == "file":
+                return "path", Path(unquote(target.path))
+            return "url", raw if urlsplit(raw).scheme else uri
+
+        def pick_link(self, link, mode):
+            kind, value = self.link_target(link.get("raw") or "", link["href"])
+            if mode == "copy":
+                text = f"{self.path}#{value}" if kind == "fragment" else str(value)
+                self.copy_text(text)
+                self.toast("Copied " + text)
+            elif kind == "fragment":
+                self.scroll_to(value)
+            elif kind == "url":
+                self.copy_text(value)
+                if urlsplit(value).scheme in ("http", "https", "mailto"):
+                    Gio.AppInfo.launch_default_for_uri_async(value, None, None, self.launched)
+                else:
+                    self.toast("Copied " + value)
+            else:
+                self.copy_text(str(value))
+                if not value.exists():
+                    self.toast("Not found, path copied: " + str(value))
+                elif value.is_file() and value.suffix.lower() in MARKDOWN_SUFFIXES:
+                    self.get_application().open_path(value, self)
+                else:
+                    self.open_other(value)
+
+        def open_other(self, path):
+            # An executable named markman-open-path on PATH may decide how a
+            # folder or a file that is not Markdown opens; otherwise the
+            # desktop's default application for it does.
+            helper = shutil.which("markman-open-path")
+            try:
+                if helper:
+                    Gio.Subprocess.new([helper, str(path)],
+                        Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+                else:
+                    Gio.AppInfo.launch_default_for_uri_async(path.as_uri(), None, None, self.launched)
+            except GLib.Error as error:
+                self.error(error.message)
+
+        def scroll_to(self, fragment):
+            self.evaluate("document.getElementById(" + json.dumps(fragment) + ")?.scrollIntoView()")
+
+        def key_pressed(self, _, keyval, _keycode, state):
+            if self.labels is not None:
+                return self.label_key(keyval, state)
+            mods = state & Gtk.accelerator_get_default_mod_mask()
+            if mods != Gdk.ModifierType.ALT_MASK or keyval not in (Gdk.KEY_Up, Gdk.KEY_Down):
+                return False
+            sign = "-" if keyval == Gdk.KEY_Up else ""
+            self.evaluate(f"window.scrollBy(0, {sign}window.innerHeight * 0.9)")
+            return True
 
         def zoom(self, factor):
             self.web.set_zoom_level(max(0.5, min(3, self.web.get_zoom_level() * factor)))
@@ -178,7 +313,7 @@ def application(args):
             target = urlsplit(uri)
             base = urlsplit(self.base_uri)
             if target.fragment and (target.scheme, target.netloc, target.path) == (base.scheme, base.netloc, base.path):
-                self.evaluate("document.getElementById(" + json.dumps(unquote(target.fragment)) + ")?.scrollIntoView()")
+                self.scroll_to(unquote(target.fragment))
             elif target.scheme == "markman-local" and target.netloc == "document":
                 path = Path(unquote(target.path))
                 if path.suffix.lower() in MARKDOWN_SUFFIXES:
@@ -213,7 +348,12 @@ def application(args):
             action = Gio.SimpleAction.new_stateful("theme", GLib.VariantType.new("s"), GLib.Variant("s", self.theme))
             action.connect("activate", self.change_theme)
             self.add_action(action)
+            # Alt+Shift+L matches Omarchy's Copy URL shortcut in Chromium.
+            # Ctrl+Shift+O / U are the keys terminals use to open or copy a
+            # link on screen (foot's defaults).
             for name, keys in {"app.open": ["<Control>o"], "win.reload": ["<Control>r"],
+                "win.copy-path": ["<Alt><Shift>l", "<Control><Shift>c"],
+                "win.link-open": ["<Control><Shift>o"], "win.link-copy": ["<Control><Shift>u"],
                 "win.close": ["<Control>w"], "win.zoom-in": ["<Control>equal", "<Control>plus"],
                 "win.zoom-out": ["<Control>minus"], "win.zoom-reset": ["<Control>0"]}.items():
                 self.set_accels_for_action(name, keys)

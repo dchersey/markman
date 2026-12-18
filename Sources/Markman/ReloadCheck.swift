@@ -64,6 +64,20 @@ func checkEditing() async throws {
     guard (await js("document.querySelector('.ProseMirror')?.isContentEditable")) as? Bool == true else { throw Failure("Editing: the document is not editable") }
     guard (await js("window.markman.markdown()")) as? String == before else { throw Failure("Editing: an unedited document is not written back as it was read") }
 
+    // Copy puts Markdown on the clipboard, and no rich text.
+    let copied = await js("""
+    (() => { const view = window.markman.editor.view, doc = view.state.doc, Selection = view.state.selection.constructor;
+      view.dispatch(view.state.tr.setSelection(Selection.between(doc.resolve(0), doc.resolve(doc.content.size))));
+      const data = new DataTransfer();
+      const event = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
+      view.dom.dispatchEvent(event);
+      return JSON.stringify([data.getData("text/plain"), event.defaultPrevented, [...data.types].includes("text/html")]); })()
+    """) as? String
+    let whole = before.trimmingCharacters(in:.newlines)
+    guard let copied, let answer = try? JSONSerialization.jsonObject(with:Data(copied.utf8)) as? [Any],
+          answer.count == 3, answer[0] as? String == whole, answer[1] as? Bool == true, answer[2] as? Bool == false
+    else { throw Failure("Editing: copying the whole document did not give its Markdown alone: \(copied ?? "nothing")") }
+
     _ = await js("""
     (() => { const view = window.markman.editor.view; let at = null;
       view.state.doc.descendants((node, pos) => { if (at === null && node.isText && node.text.includes("to edit.")) at = pos + node.text.length; });
@@ -114,5 +128,5 @@ func checkEditing() async throws {
     try await wait("the copy to be saved by closing") { (try? String(contentsOf:copy, encoding:.utf8)) == "# Copy\n\nHanded over. Changed\n" }
     try await wait("the window to close and say so") { handed.window?.isVisible != true && heard.path == copy.path }
     guard DocumentWindow.marked(copy) else { throw Failure("Editing: the saved copy lost its mark") }
-    print("Native editing passed: edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced.")
+    print("Native editing passed: copy gives Markdown, edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced.")
 }

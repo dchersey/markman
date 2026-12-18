@@ -1,7 +1,7 @@
 Markman now edits. On macOS the document is edited where it is read: it stays
 styled while you type, its Markdown signs never show, and **⌘S** saves it. What you
 did not touch is written back to the file byte for byte, so a small edit is a small
-diff. The Linux prototype shows the same page read-only for now.
+diff. The Linux prototype shows the document without editing it for now.
 
 - **⌘]** / **⌘[** take a line through text, bullet, to-do, quote and code block.
 - **Tab** / **⇧Tab** indent and outdent list items, and walk the cells of a table.
@@ -11,6 +11,16 @@ diff. The Linux prototype shows the same page read-only for now.
 - Numbered lists renumber themselves; web addresses become links; a click opens a link.
 - Headings, list markers, to-do boxes and links are coloured.
 - Zoom has moved to **⌥⌘=** / **⌥⌘-** (**⌘0** still resets it).
+
+Also new since 0.1.4:
+
+- **Copy** gives the selected part of the *Markdown source*, not the rendered text:
+  headings keep their `#`, list items their markers, links their targets.
+- Linux: **Ctrl+Shift+O** labels the links in view and opens the one whose label you
+  type; **Ctrl+Shift+U** copies it. **Alt+Shift+L** or **Ctrl+Shift+C** copies the
+  document's path, and **Alt+↑** / **Alt+↓** scroll a page.
+- A program that hands Markman a file to edit for it can have it saved when its
+  window closes, and hear that it closed (README, "Working copies from other programs").
 
 A window with unsaved changes shows the mark and asks before it closes; if another
 program changes the file meanwhile, Markman asks which version to keep. Both

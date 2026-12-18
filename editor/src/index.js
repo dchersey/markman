@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The editor: Markdown in, the styled document to edit, Markdown out.
-import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { AllSelection, EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
-import { Slice } from "prosemirror-model";
+import { Fragment, Slice } from "prosemirror-model";
 import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
 import { history, redo, undo } from "prosemirror-history";
@@ -16,6 +16,9 @@ import { autolink, typing } from "./typing.js";
 import * as commands from "./commands.js";
 
 export { schema, parseMarkdown, serializeDoc, commands };
+
+// the clipboard type that carries a copied selection back into this editor
+const SLICE = "application/x-markdown-editor-slice";
 
 const slug = (text) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-") || "section";
 
@@ -95,6 +98,12 @@ function imageView(options) {
   };
 }
 
+/**
+ * The editor, in `element`. Options: `markdown`, `editable`, `breaks` (a line end
+ * inside a paragraph is a line break), `spellcheck`, `onChange(editor)`,
+ * `onOpenLink(href)`, `imageUrl(src)`, `rawHtml(text, kind)`, and `copy: "markdown"`
+ * (the clipboard gets the selection as Markdown and no rich text).
+ */
 export function create(element, options = {}) {
   const editor = {};
   let source, saved, linkBox = null;
@@ -153,6 +162,46 @@ export function create(element, options = {}) {
     },
   });
 
+  // What a selection is as Markdown; null when there is none, or it is cells of a
+  // table (the table plugin's own copy handles those).
+  const selectionMarkdown = () => {
+    const { selection, doc } = view.state;
+    if (selection.empty || selection.$anchorCell) return null;
+    try {
+      if (selection instanceof AllSelection || (selection.from <= 1 && selection.to >= doc.content.size - 1)) {
+        return serializeDoc(doc, source).text.replace(/^\n+/, "").replace(/\n+$/, "");
+      }
+      return fragmentMarkdown(selection.content().content, source);
+    } catch { return null; }
+  };
+
+  // With `copy: "markdown"` the clipboard gets the selection as Markdown and nothing
+  // else, so that a program which prefers rich text is given Markdown too. What was
+  // copied also travels in a form only this editor reads, so that a paste back here
+  // is exact.
+  const copyOut = (cut) => (_view, event) => {
+    if (options.copy !== "markdown" || !event.clipboardData) return false;
+    const text = selectionMarkdown();
+    if (text === null) return false;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", text);
+    try { event.clipboardData.setData(SLICE, JSON.stringify({ text, slice: view.state.selection.content().toJSON() })); } catch { /* plain text is enough */ }
+    if (cut && editable) view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+    return true;
+  };
+  const pasteIn = (_view, event) => {
+    if (options.copy !== "markdown" || !editable || !event.clipboardData) return false;
+    let own = null;
+    try { own = JSON.parse(event.clipboardData.getData(SLICE) || "null"); } catch { own = null; }
+    // only if the plain text beside it is still what was copied with it
+    if (!own || own.text !== event.clipboardData.getData("text/plain")) return false;
+    let slice;
+    try { slice = Slice.fromJSON(schema, own.slice); } catch { return false; }
+    event.preventDefault();
+    view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
+    return true;
+  };
+
   const behaviour = new Plugin({
     props: {
       // While the document can be edited, a click on a link is ours to act on. When
@@ -170,15 +219,25 @@ export function create(element, options = {}) {
       handleDOMEvents: {
         // a link is opened by the editor, never by the page going somewhere
         click(_view, event) { if (editable && event.target.closest && event.target.closest("a")) event.preventDefault(); return false; },
+        copy: copyOut(false),
+        cut: copyOut(true),
+        paste: pasteIn,
       },
       clipboardTextSerializer: (slice) => fragmentMarkdown(slice.content, source),
       clipboardTextParser(text, $context, plain) {
-        if (plain) {
+        if (plain || !text.trim()) {
           const lines = text.split(/\r?\n/).map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line) : null));
           return lines.length === 1 ? new Slice(lines[0].content, 0, 0) : new Slice(schema.nodes.doc.create(null, lines).content, 1, 1);
         }
         const { doc } = parseMarkdown(text, { breaks: !!options.breaks });
-        if (doc.childCount === 1 && doc.firstChild.type === schema.nodes.paragraph) return new Slice(doc.firstChild.content, 0, 0);
+        if (doc.childCount === 1 && doc.firstChild.type === schema.nodes.paragraph) {
+          // one run of text: the spaces around it are part of what was copied
+          const lead = /^[ \t]*/.exec(text)[0], trail = /\n/.test(text) ? "" : /[ \t]*$/.exec(text)[0];
+          let content = doc.firstChild.content;
+          if (lead) content = Fragment.from(schema.text(lead)).append(content);
+          if (trail) content = content.append(Fragment.from(schema.text(trail)));
+          return new Slice(content, 0, 0);
+        }
         const edge = (node) => (node.type === schema.nodes.paragraph ? 1 : 0);
         return new Slice(doc.content, edge(doc.firstChild), edge(doc.lastChild));
       },
@@ -217,6 +276,8 @@ export function create(element, options = {}) {
     },
     /** Replaces the document (a reload). Undo history starts again. */
     setMarkdown(markdown) { closeLinkBox(); view.updateState(stateFor(markdown)); },
+    /** The selection as Markdown, or null. */
+    selectionMarkdown,
     isDirty: () => view.state.doc !== saved && !view.state.doc.eq(saved),
     markSaved() { saved = view.state.doc; },
     /** Runs a command by its name (see COMMANDS, and "link"). */

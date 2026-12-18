@@ -210,3 +210,19 @@ test("text that looks like Markdown is written so that it stays text", () => {
   assert.equal(new Doc("x\n").at("x", "x").type("# not a heading").markdown, "\\# not a heading\n");
   assert.equal(new Doc("x\n").at("x", "x").type("1. not a list").markdown, "1\\. not a list\n");
 });
+
+test("a copied selection is Markdown: part of a line keeps emphasis and link targets", async () => {
+  const { fragmentMarkdown } = await import("../src/serialize.js");
+  const doc = new Doc("# Title\n\nPlain **bold words** and a [link](https://example.org/a) here.\n\n* one\n* two\n");
+  const copied = (from, until) => {
+    doc.at(from, until);
+    return fragmentMarkdown(doc.state.selection.content().content, doc.source);
+  };
+  assert.equal(copied("bold", "words"), "**bold words**");
+  assert.equal(copied("Plain", "bold"), "Plain **bold**");
+  assert.equal(copied("link", "link"), "[link](https://example.org/a)");
+  assert.equal(copied("and a", "here"), "and a [link](https://example.org/a) here");
+  // across blocks: each with its marker, in the file's own style
+  assert.equal(copied("Title", "Plain"), "# Title\n\nPlain");
+  assert.equal(copied("one", "two"), "* one\n* two");
+});

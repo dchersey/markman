@@ -15,17 +15,24 @@ spec = importlib.util.spec_from_file_location("markman", os.environ.get("MARKMAN
 markman = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(markman)
 markman.load_gtk()
-from gi.repository import Gio, GLib
+from gi.repository import Gdk, Gio, GLib
 
 
 with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
     directory = Path(directory)
     document = directory / "document # ü.md"
     fixture = (ROOT / "tests/fixtures/rendering.md").read_text()
-    fixture += '\n[Other](other%20file.md)\n\n' + '\n\n'.join('Paragraph ' + str(i) for i in range(100))
+    fixture += ('\n[Other](other%20file.md) [Pixel](pixel.svg) [Site](https://example.org/page?x=1) '
+                '[Gone](missing/file.txt) [Inventory](#project-inventory)\n\n') + '\n\n'.join('Paragraph ' + str(i) for i in range(100))
     document.write_text(fixture)
     (directory / "other file.md").write_text("# Other document")
     shutil.copy(ROOT / "tests/fixtures/pixel.svg", directory / "pixel.svg")
+    # Stands in for a markman-open-path helper on PATH: records what it was given.
+    helper = directory / "bin/markman-open-path"
+    helper.parent.mkdir()
+    helper.write_text('#!/bin/sh\nprintf %s "$1" > "$(dirname "$0")/../opened.txt"\n')
+    helper.chmod(0o755)
+    os.environ["PATH"] = str(helper.parent) + os.pathsep + os.environ["PATH"]
     app = markman.application(markman.options([str(document)]))
     state = {"failed": False, "step": 0, "window": None}
 
@@ -58,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
             return {
               width: innerWidth, page: document.documentElement.scrollWidth,
               content: document.querySelector('main').getBoundingClientRect().width,
-              rows: rows.length, image: document.querySelector('img[src]')?.naturalWidth,
+              rows: rows.length, image: document.querySelector('img')?.naturalWidth,
               striped: rows.length > 1 && getComputedStyle(rows[0]).backgroundColor !== getComputedStyle(rows[1]).backgroundColor,
               safe: !window.markmanInjected && !document.querySelector('#content script, #content iframe, #content [onerror], #content a[href^="javascript:"]'),
               theme: document.documentElement.dataset.theme,
@@ -134,6 +141,151 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         assert len(app.get_windows()) == 2
         assert any(w.path.name == "other file.md" for w in app.get_windows())
         print("PASS anchor and relative Markdown links", flush=True)
+        state["window"] = app.open_path(ROOT / "tests/fixtures/copy.md")
+        later(check_copy, 1500)
+
+    # Copy hands back the Markdown source a selection covers: (name, first
+    # rendered text, last rendered text, expected clipboard text). A selection
+    # runs from the start of the first text to the end of the last; "*" selects all.
+    copy_source = (ROOT / "tests/fixtures/copy.md").read_text()
+    copy_cases = [
+        ("heading", "Title", "one", "# Title *one*"),
+        ("bold run", "bold", "bold", "**bold**"),
+        ("link", "link", "link", "[link](http://x.com/a.b)"),
+        ("code span", "a < b & c", "a < b & c", "`a < b & c`"),
+        ("escapes", "*escaped*", "*escaped*", "\\*escaped\\*"),
+        ("entities", "& \u00a9", "& \u00a9", "&amp; &copy;"),
+        ("part of a paragraph", "Para", "done.",
+         "Para with **bold**, `a < b & c`, a [link](http://x.com/a.b) and \\*escaped\\* plus &amp; &copy; done."),
+        ("list items", "item alpha", "gamma", "- item alpha\n  continued line\n- item **beta**\n  - nested `gamma`"),
+        ("continuation line", "continued line", "continued line", "continued line"),
+        ("nested item word", "nested", "nested", "  - nested"),
+        ("task item", "task delta", "task delta", "- [x] task delta"),
+        ("blockquote", "quoted line one", "line two", "> quoted line one\n> quoted line two"),
+        ("fenced code", "local", "print(x)", "```lua\nlocal x = 1\nprint(x)\n```"),
+        ("part of code", "print(x)", "print(x)", "print(x)"),
+        ("table cell", "v1", "v1", "`v1`"),
+        ("table cells", "Col A", "-5", "| Col A | Col B |\n| :--- | ---: |\n| `v1` | -5 |"),
+        ("across blocks", "line two", "local x = 1", "line two\n\n```lua\nlocal x = 1"),
+        ("inline html and hard break", "Text with", "next.", "Text with <kbd>Ctrl</kbd> and a hard break  \nnext."),
+        ("html block", "Hidden", "Hidden", "<details>\n<summary>More</summary>\nHidden text\n</details>"),
+        ("everything", "*", "*", copy_source.rstrip("\n")),
+    ]
+
+    def check_copy():
+        evaluate("""((cases) => {
+            const find = (needle) => {
+              const walker = document.createTreeWalker(document.getElementById('content'), NodeFilter.SHOW_TEXT);
+              for (let node; (node = walker.nextNode());) {
+                const i = node.data.indexOf(needle);
+                if (i >= 0) return [node, i];
+              }
+              throw new Error('not rendered: ' + needle);
+            };
+            const results = [];
+            for (const [name, from, to] of cases) {
+              const selection = document.getSelection();
+              if (from === '*') selection.selectAllChildren(document.body);
+              else {
+                const [n1, i1] = find(from), [n2, i2] = find(to);
+                selection.setBaseAndExtent(n1, i1, n2, i2 + to.length);
+              }
+              const data = new DataTransfer();
+              const event = new ClipboardEvent('copy', { clipboardData: data, cancelable: true, bubbles: true });
+              document.dispatchEvent(event);
+              results.push([name, event.defaultPrevented ? data.getData('text/plain') : null]);
+            }
+            document.getSelection().removeAllRanges();
+            return results;
+        })(%s)""" % json.dumps([case[:3] for case in copy_cases]), copied)
+
+    def copied(results):
+        expected = {name: want for name, _, _, want in copy_cases}
+        failures = [(name, got, expected[name]) for name, got in results if got != expected[name]]
+        for name, got, want in failures:
+            print(f"copy {name}: got {got!r}, want {want!r}", file=sys.stderr)
+        assert not failures, f"{len(failures)} copy cases failed"
+        print(f"PASS copy as Markdown source ({len(results)} selections)", flush=True)
+        check_links()
+
+    # Link labels: one key labels the links in view, typing a label picks its
+    # link. "copy" copies it; "open" follows it and copies it as well.
+    def check_links():
+        window = state["window"] = next(w for w in app.get_windows() if w.path == document)
+        state["copied"] = []
+        window.copy_text = state["copied"].append
+        evaluate("document.querySelector('a[href=\"pixel.svg\"]').scrollIntoView({block: 'center'}); true",
+                 lambda _: later(lambda: label("copy", labels_drawn), 300))
+
+    def label(mode, then):
+        state["window"].label_links(mode)
+        later(then, 400)
+
+    def type_label(raw):
+        window = state["window"]
+        name = next(name for name, link in window.labels.items() if link["raw"] == raw)
+        for letter in name:
+            assert window.label_key(Gdk.unicode_to_keyval(ord(letter)), Gdk.ModifierType(0))
+        assert window.labels is None
+
+    def screen(callback):
+        evaluate("({labels: document.querySelectorAll('.markman-link-label').length,"
+                 " toast: document.getElementById('markman-toast')?.textContent || ''})", callback)
+
+    def labels_drawn():
+        def drawn(value):
+            labels = state["window"].labels
+            assert value["labels"] == len(labels) >= 5, (value, labels)
+            assert len({len(name) for name in labels}) == 1, labels
+            type_label("https://example.org/page?x=1")
+            assert state["copied"] == ["https://example.org/page?x=1"], state["copied"]
+            later(lambda: screen(url_copied), 200)
+        screen(drawn)
+
+    def url_copied(value):
+        assert value["labels"] == 0 and value["toast"] == "Copied https://example.org/page?x=1", value
+        label("copy", copy_fragment)
+
+    def copy_fragment():
+        type_label("#project-inventory")
+        assert state["copied"][-1] == f"{document}#project-inventory", state["copied"]
+        label("open", open_markdown)
+
+    def open_markdown():
+        before = len(app.get_windows())
+        type_label("other%20file.md")
+        assert len(app.get_windows()) == before + 1
+        assert state["copied"][-1] == str(directory / "other file.md"), state["copied"]
+        label("open", open_other)
+
+    def open_other():
+        type_label("pixel.svg")
+        assert state["copied"][-1] == str(directory / "pixel.svg"), state["copied"]
+        later(other_opened, 500)
+
+    def other_opened():
+        assert (directory / "opened.txt").read_text() == str(directory / "pixel.svg")
+        label("open", open_missing)
+
+    def open_missing():
+        type_label("missing/file.txt")
+        assert state["copied"][-1] == str(directory / "missing/file.txt"), state["copied"]
+        later(lambda: screen(missing_reported), 200)
+
+    def missing_reported(value):
+        assert value["toast"].startswith("Not found, path copied"), value
+        label("open", cancel)
+
+    def cancel():
+        window = state["window"]
+        copies = len(state["copied"])
+        assert window.label_key(Gdk.KEY_Escape, Gdk.ModifierType(0)) and window.labels is None
+        assert len(state["copied"]) == copies
+        later(lambda: screen(cancelled), 200)
+
+    def cancelled(value):
+        assert value["labels"] == 0, value
+        print("PASS link labels: copy, open (Markdown, other file, missing), cancel", flush=True)
         for window in app.get_windows():
             window.close()
         app.quit()
@@ -143,6 +295,6 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         later(configure)
 
     app.connect_after("activate", started)
-    GLib.timeout_add_seconds(30, lambda: (fail("timed out"), False)[1])
+    GLib.timeout_add_seconds(45, lambda: (fail("timed out"), False)[1])
     app.run([sys.argv[0]])
     sys.exit(1 if state["failed"] else 0)

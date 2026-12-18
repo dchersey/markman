@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Local prototype recipe: run makepkg from packaging/arch in this checkout.
 pkgname=markman
-pkgver=0.1.4
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='A small, full-width Markdown viewer'
 arch=('any')
