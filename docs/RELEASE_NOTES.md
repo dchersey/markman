@@ -1,7 +1,21 @@
-Markman now runs on Linux as well as macOS. The Linux prototype uses GTK4 and
-WebKitGTK with the same Markdown renderer, full-width tables, themes, and
-sanitization as the Mac app. Both versions automatically reload documents after
-saves while preserving scroll position, zoom, and appearance.
+Markman now edits. On macOS the document is edited where it is read: it stays
+styled while you type, its Markdown signs never show, and **⌘S** saves it. What you
+did not touch is written back to the file byte for byte, so a small edit is a small
+diff. The Linux prototype shows the same page read-only for now.
+
+- **⌘]** / **⌘[** take a line through text, bullet, to-do, quote and code block.
+- **Tab** / **⇧Tab** indent and outdent list items, and walk the cells of a table.
+- **⌘=** / **⌘-** make a heading and change its level.
+- **⌘B**, **⌘I**, **⌘E**, **⌘K**: bold, italic, code, link.
+- **⌘↩** / **⇧⌘↩** add a table row below or a column to the right.
+- Numbered lists renumber themselves; web addresses become links; a click opens a link.
+- Headings, list markers, to-do boxes and links are coloured.
+- Zoom has moved to **⌥⌘=** / **⌥⌘-** (**⌘0** still resets it).
+
+A window with unsaved changes shows the mark and asks before it closes; if another
+program changes the file meanwhile, Markman asks which version to keep. Both
+versions still reload a document after an outside save, preserving scroll
+position, zoom, and appearance.
 
 ## Linux — Arch / Omarchy
 
