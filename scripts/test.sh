@@ -6,8 +6,8 @@ cd "$ROOT"
 ./scripts/build.sh
 BIN="$ROOT/.build/Markman.app/Contents/MacOS/markman"
 PLIST="$ROOT/.build/Markman.app/Contents/Info.plist"
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "${MARKMAN_VERSION:-0.2.0}" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "${MARKMAN_VERSION:-0.2.0}" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "${MARKMAN_VERSION:-0.2.1}" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "${MARKMAN_VERSION:-0.2.1}" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" == org.hersey.markman ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST")" == Markman.icns ]]
 [[ -s "$ROOT/.build/Markman.app/Contents/Resources/Markman.icns" ]]

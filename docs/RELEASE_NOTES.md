@@ -1,4 +1,9 @@
-Markman now edits. On macOS the document is edited where it is read: it stays
+New in 0.2.1: a to-do put off for later (`- [>]`) or for some day (`- [~]`) is shown
+as that, in its own colour, and written back as it was. 0.2.0 wrote such a mark back
+as ordinary text when the list it is in was edited. Typing `[>] ` or `[~] ` at the
+start of a line makes one; a click on its box reopens it.
+
+Markman edits since 0.2.0. On macOS the document is edited where it is read: it stays
 styled while you type, its Markdown signs never show, and **⌘S** saves it. What you
 did not touch is written back to the file byte for byte, so a small edit is a small
 diff. The Linux prototype shows the document without editing it for now.
@@ -12,7 +17,7 @@ diff. The Linux prototype shows the document without editing it for now.
 - Headings, list markers, to-do boxes and links are coloured.
 - Zoom has moved to **⌥⌘=** / **⌥⌘-** (**⌘0** still resets it).
 
-Also new since 0.1.4:
+Also new in 0.2.0:
 
 - **Copy** gives the selected part of the *Markdown source*, not the rendered text:
   headings keep their `#`, list items their markers, links their targets.
