@@ -318,7 +318,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     let options: Options
     var documents: [DocumentWindow] = []
     var launched = false
@@ -389,6 +389,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var current: DocumentWindow? { documents.first { $0.window == NSApp.keyWindow } }
     @objc func reload() { current?.reload() }
     @objc func saveDocument() { current?.save() }
+    // A command of the editor acts on the document in front, and only while that
+    // window has the keys: not a sheet over it, the Open panel, or an alert.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(format(_:)) || item.action == #selector(saveDocument) else { return true }
+        guard let window = current?.window else { return false }
+        return NSApp.keyWindow === window && window.attachedSheet == nil
+    }
     @objc func format(_ item: NSMenuItem) {
         if let command = item.representedObject as? String { current?.run(command) }
     }
@@ -443,8 +450,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         command(format,"Strikethrough","strike","x",with:[.command,.shift])
         command(format,"Link…","link","k")
         format.addItem(.separator())
-        command(format,"Indent","indent","\t",with:[])
-        command(format,"Outdent","outdent","\t",with:[.shift])
+        // (no key is bound here: a menu that took Tab would take it from every dialog too)
+        command(format,"Indent  (Tab)","indent","")
+        command(format,"Outdent  (Shift-Tab)","outdent","")
         format.addItem(.separator())
         command(format,"Add Table Row Below","row-below","\r")
         command(format,"Add Table Column to the Right","column-right","\r",with:[.command,.shift])
