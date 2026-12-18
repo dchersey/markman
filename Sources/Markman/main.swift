@@ -100,11 +100,19 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     var ready = false
     var dirty = false
     var asking = false
+    /// The file is another program's working copy (it carries the mark below): it is
+    /// saved when its window closes or Markman quits, without asking.
+    var autosave = false
+    static let autosaveMark = "org.hersey.markman.autosave"
+    /// Posted to every program when a document's window has closed; its object is the file's path.
+    static let closedNote = Notification.Name("org.hersey.markman.closed")
+    static func marked(_ file: URL) -> Bool { getxattr(file.path, autosaveMark, nil, 0, 0, 0) >= 0 }
     var smokeStep = 0
     var watcher: DocumentWatcher?
     init(file: URL, options: Options) throws {
         self.file = file
         self.options = options
+        autosave = Self.marked(file)
         markdown = try String(contentsOf:file, encoding:.utf8)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(LocalImageHandler(), forURLScheme:"markman-local")
@@ -148,6 +156,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     }
     required init?(coder:NSCoder) { fatalError() }
     func windowWillClose(_ notification: Notification) {
+        announceClosed()
         watcher?.stop()
         watcher = nil
         (NSApp.delegate as? AppDelegate)?.documents.removeAll { $0 === self }
@@ -169,6 +178,10 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
             }
         }
     }
+    /// Tells whoever handed the file over that it is no longer open here.
+    func announceClosed() {
+        DistributedNotificationCenter.default().postNotificationName(Self.closedNote, object:file.path, userInfo:nil, deliverImmediately:true)
+    }
     func reload() {
         guard !dirty else { askToDiscard(); return }
         do { markdown = try String(contentsOf:file, encoding:.utf8); if ready { render() } }
@@ -185,6 +198,8 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
                 guard let text = try result.get() as? String else { throw Failure("The document could not be read back from the page") }
                 // A link is written through, not replaced by a file.
                 try text.write(to:self.file.resolvingSymlinksInPath(), atomically:true, encoding:.utf8)
+                // (the write put a new file in the old one's place: its mark goes with it)
+                if self.autosave { setxattr(self.file.path, Self.autosaveMark, "1", 1, 0, 0) }
                 self.markdown = text
                 self.watcher?.wrote(text)
                 self.setDirty(false)
@@ -251,6 +266,10 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard dirty else { return true }
+        if autosave {
+            save { [weak self] saved in if saved { self?.window?.close() } }
+            return false
+        }
         askToSave { [weak self] proceed in
             guard proceed, let self else { return }
             self.setDirty(false)
@@ -346,6 +365,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps:true)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Quitting closes no window one by one: what is still open is announced here.
+    func applicationWillTerminate(_ notification: Notification) { documents.forEach { $0.announceClosed() } }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let unsaved = documents.filter { $0.dirty }
         guard !unsaved.isEmpty else { return .terminateNow }
@@ -355,6 +376,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Each window with unsaved changes is asked about in turn; one Cancel stops the quit.
     func review(_ rest: ArraySlice<DocumentWindow>) {
         guard let document = rest.first else { NSApp.reply(toApplicationShouldTerminate:true); return }
+        if document.autosave {
+            document.save { [weak self] saved in
+                if saved { self?.review(rest.dropFirst()) } else { NSApp.reply(toApplicationShouldTerminate:false) }
+            }
+            return
+        }
         document.window?.makeKeyAndOrderFront(nil)
         document.askToSave { [weak self] proceed in
             guard proceed else { NSApp.reply(toApplicationShouldTerminate:false); return }

@@ -85,5 +85,34 @@ func checkEditing() async throws {
     // A change from outside, with nothing unsaved here, still reloads.
     try before.replacingOccurrences(of:"# Title", with:"# Outside").write(to:file, atomically:true, encoding:.utf8)
     try await wait("the outside change to show") { (await js("document.querySelector('h1')?.textContent")) as? String == "Outside" }
-    print("Native editing passed: edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads.")
+    // Another program's working copy (a file with the mark): closing saves it without
+    // asking, and the closing is announced with the file's path.
+    let copy = directory.appendingPathComponent("handed over.md")
+    try "# Copy\n\nHanded over.\n".write(to:copy, atomically:true, encoding:.utf8)
+    setxattr(copy.path, DocumentWindow.autosaveMark, "1", 1, 0, 0)
+    let handed = try DocumentWindow(file:copy, options:Options())
+    handed.showWindow(nil)
+    final class Heard: @unchecked Sendable { var path: String? }
+    let heard = Heard()
+    let observer = DistributedNotificationCenter.default().addObserver(forName:DocumentWindow.closedNote, object:nil, queue:.main) { note in
+        heard.path = note.object as? String
+    }
+    defer { DistributedNotificationCenter.default().removeObserver(observer) }
+    func js2(_ script: String) async -> Any? { try? await handed.web.evaluateJavaScript(script) }
+    try await wait("the handed-over copy to show") {
+        guard handed.ready else { return false }
+        return (await js2("document.querySelector('h1')?.textContent")) as? String == "Copy"
+    }
+    guard handed.autosave else { throw Failure("Editing: the mark on a handed-over file was not seen") }
+    _ = await js2("""
+    (() => { const view = window.markman.editor.view; let at = null;
+      view.state.doc.descendants((node, pos) => { if (at === null && node.isText && node.text.includes("Handed over.")) at = pos + node.text.length; });
+      view.dispatch(view.state.tr.insertText(" Changed", at)); return true; })()
+    """)
+    try await wait("the copy's unsaved mark") { handed.dirty }
+    handed.window?.performClose(nil)
+    try await wait("the copy to be saved by closing") { (try? String(contentsOf:copy, encoding:.utf8)) == "# Copy\n\nHanded over. Changed\n" }
+    try await wait("the window to close and say so") { handed.window?.isVisible != true && heard.path == copy.path }
+    guard DocumentWindow.marked(copy) else { throw Failure("Editing: the saved copy lost its mark") }
+    print("Native editing passed: edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced.")
 }

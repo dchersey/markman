@@ -159,6 +159,13 @@ Click into the text and type. The document stays styled while you edit; the file
 
 The Linux prototype shows the same page read-only for now.
 
+### Working copies from other programs
+
+A program that hands Markman a file to edit on its behalf (a notes app opening one note, say) can say so, and hear when you are done:
+
+- A file carrying the extended attribute `org.hersey.markman.autosave` (any value) is that program's working copy: closing its window, or quitting Markman, saves it without asking. `xattr -w org.hersey.markman.autosave 1 file.md` sets it.
+- When a document's window closes, Markman posts the distributed notification `org.hersey.markman.closed`, whose object is the file's path.
+
 ## Themes
 
 Three built-in appearances need no configuration. For personal styling:
