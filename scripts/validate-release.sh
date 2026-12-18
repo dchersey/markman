@@ -44,7 +44,7 @@ SIGNATURE="$(codesign -dvvv "$APP" 2>&1)"
 [[ "$SIGNATURE" == *'runtime)'* ]]
 xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
-for notice in LICENSE THIRD_PARTY_NOTICES.md Resources/marked-LICENSE Resources/DOMPurify-LICENSE; do
+for notice in LICENSE THIRD_PARTY_NOTICES.md Resources/marked-LICENSE Resources/DOMPurify-LICENSE Resources/editor-LICENSES; do
   [[ -s "$APP/Contents/Resources/$notice" ]]
 done
 # Check the shipped launcher works outside the source checkout.

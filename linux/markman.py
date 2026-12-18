@@ -69,9 +69,14 @@ def application(args):
             header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
             self.set_titlebar(header)
             manager = WebKit.UserContentManager()
-            for name in ("marked.js", "purify.js", "viewer.js"):
+            # The page is the same one the macOS app edits in. Here it only shows the
+            # document: saving is not built on Linux yet.
+            sources = ["window.markmanOptions = { editable: false };"]
+            sources += [(RESOURCES / name).read_text(encoding="utf-8")
+                        for name in ("marked.js", "purify.js", "editor.js", "viewer.js")]
+            for source in sources:
                 manager.add_script(WebKit.UserScript.new(
-                    (RESOURCES / name).read_text(encoding="utf-8"),
+                    source,
                     WebKit.UserContentInjectedFrames.TOP_FRAME,
                     WebKit.UserScriptInjectionTime.END, None, None))
             self.web = WebKit.WebView(web_context=app.context, user_content_manager=manager)
@@ -92,7 +97,8 @@ def application(args):
                 action = Gio.SimpleAction.new(name, None)
                 action.connect("activate", callback)
                 self.add_action(action)
-            css = (RESOURCES / "viewer.css").read_text(encoding="utf-8") + "\n" + args.css
+            css = "\n".join((RESOURCES / name).read_text(encoding="utf-8")
+                            for name in ("editor.css", "viewer.css")) + "\n" + args.css
             # A user stylesheet avoids parsing custom CSS as HTML.
             manager.add_style_sheet(WebKit.UserStyleSheet.new(css,
                 WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserStyleLevel.USER, None, None))

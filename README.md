@@ -2,7 +2,7 @@
 
 <img src="assets/Markman.png" width="128" alt="Markman: an ivory M wearing a blue baseball cap, beside a blue down arrow">
 
-A small Markdown viewer for macOS, with a Linux prototype. Open a file from your terminal in a native window, with the entire window available for reading. No editor, print-width column, or account.
+A small Markdown viewer and editor for macOS, with a Linux prototype that reads. Open a file from your terminal in a native window, with the entire window available for reading, and edit it in place: what you see is the styled document, never its Markdown signs. No print-width column or account.
 
 ## Linux prototype (Arch / Omarchy)
 
@@ -133,8 +133,31 @@ The packaged app is `.build/Markman.app`. It can also be opened in Finder or cop
 - Relative local images and links to other Markdown files work. Web links open in your browser.
 - Open documents reload automatically about a second after a save, preserving scroll position, zoom, and theme. Atomic saves and deleting/recreating the file are supported; an unavailable file keeps its last readable preview.
 - **⌘O** opens files, **⌘R** forces a reload, **⌘W** closes the window.
-- **⌘=** zooms in, **⌘-** zooms out, **⌘0** resets zoom.
+- **⌥⌘=** zooms in, **⌥⌘-** zooms out, **⌘0** resets zoom.
 - Choose **View → System / Light / Dark** to change appearance. The default follows macOS.
+
+## Editing (macOS)
+
+Click into the text and type. The document stays styled while you edit; the file on disk stays Markdown, and **the parts you do not touch are written back byte for byte** (your bullet characters, table spacing and line wrapping are left alone). Nothing is written until you save with **⌘S**; the window shows the unsaved mark, and closing or quitting asks first. If another program changes the file while you have unsaved changes, Markman asks which to keep.
+
+| Key | Does |
+| --- | --- |
+| **⌘]** / **⌘[** | The line's style, forward / back: text → bullet → to-do → quote → code block → text. A selection changes every line in it. |
+| **Tab** / **⇧Tab** | Indent / outdent a list item. In a table: next / previous cell (Tab in the last cell adds a row). |
+| **⌘=** / **⌘-** | Text becomes a heading (at the level of the heading above it), then larger / smaller; smaller than the smallest is text again. |
+| **⌘B** / **⌘I** / **⌘E** | Bold / italic / code |
+| **⌘K** | Make, change or remove a link |
+| **⌘↩** / **⇧⌘↩** | In a table: a row below / a column to the right. Backspace in a row or column whose cells are all empty removes it. |
+| **⇧↩** | A line break inside a paragraph |
+
+- Numbered lists number themselves: insert, remove or move an item and the rest follow.
+- Markdown typed by hand still works: `# `, `- `, `1. `, `[] `, `> `, three backticks, `**bold**`, and a line like `| a | b |` followed by Return makes a table.
+- A web address you type or paste becomes a link. A click on a link opens it; ⌥-click puts the caret in it.
+- Click a to-do box to tick it; ⌥-click marks it dropped (`[-]`).
+- HTML, reference definitions and front matter are shown and kept exactly, but are not edited here.
+- Headings, list markers, to-do boxes and links are coloured; a `--css` stylesheet can set `--md-heading-1` … `--md-heading-4`, `--md-marker` and `--md-link`.
+
+The Linux prototype shows the same page read-only for now.
 
 ## Themes
 
@@ -170,9 +193,9 @@ You can run the same layout checks on a document containing a table with at leas
 
 ## Scope and dependencies
 
-The first iteration is a reader: search, editing, syntax coloring, Mermaid, and math rendering are not implemented.
+Search, syntax coloring, Mermaid, and math rendering are not implemented. Editing on Linux is not built yet.
 
-Rendering uses bundled [Marked 18.0.13](https://github.com/markedjs/marked) and [DOMPurify 3.2.7](https://github.com/cure53/DOMPurify), with their licenses included beside the vendored code. Document HTML is sanitized and document scripts are blocked. There are no runtime CDN or package-manager requests. The app uses native AppKit and WebKit, not Electron.
+Rendering uses bundled [Marked 18.0.13](https://github.com/markedjs/marked) and [DOMPurify 3.2.7](https://github.com/cure53/DOMPurify), and the editor (`editor/`, built into `Sources/Markman/Resources/editor.js`) is built on [ProseMirror](https://prosemirror.net); their licenses are included beside the vendored code. Document HTML is sanitized and document scripts are blocked. There are no runtime CDN or package-manager requests. The app uses native AppKit and WebKit, not Electron.
 
 ## License
 

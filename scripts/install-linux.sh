@@ -7,7 +7,7 @@ DESTDIR="${DESTDIR:-}"
 TARGET="$DESTDIR$PREFIX"
 install -Dm755 "$ROOT/bin/markman" "$TARGET/bin/markman"
 install -Dm644 "$ROOT/linux/markman.py" "$TARGET/share/markman/linux/markman.py"
-for asset in viewer.js viewer.css marked.js purify.js marked-LICENSE DOMPurify-LICENSE; do
+for asset in viewer.js viewer.css editor.js editor.css marked.js purify.js marked-LICENSE DOMPurify-LICENSE editor-LICENSES; do
   install -Dm644 "$ROOT/Sources/Markman/Resources/$asset" "$TARGET/share/markman/Sources/Markman/Resources/$asset"
 done
 install -Dm644 "$ROOT/assets/Markman.png" "$TARGET/share/pixmaps/io.github.dchersey.Markman.png"

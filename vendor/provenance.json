@@ -20,6 +20,90 @@
       "artifact": "markman-dompurify-source.tar.gz",
       "url": "https://codeload.github.com/cure53/DOMPurify/tar.gz/refs/tags/3.2.7",
       "sha256": "35040992faad54d938ab1e74cb0916b7c232c25d7dc7a8b820c7794e12f425a9"
+    },
+    {
+      "artifact": "vendor/editor/orderedmap-2.1.1",
+      "url": "https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz",
+      "sha256": "9ad98abe6ac4156daef2232d7c1d2c8b3681545604c54f7f3754e791f12c168d",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-commands-1.7.2",
+      "url": "https://registry.npmjs.org/prosemirror-commands/-/prosemirror-commands-1.7.2.tgz",
+      "sha256": "7cca5b9379ff9f83d6bb54d69373e79715cad1f33d8b73d5cb604bc5e73e90d0",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-gapcursor-1.4.1",
+      "url": "https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz",
+      "sha256": "961e88b82ce7f434cc781ba644a82810461cf9ba3993834f654384c493998eba",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-history-1.5.3",
+      "url": "https://registry.npmjs.org/prosemirror-history/-/prosemirror-history-1.5.3.tgz",
+      "sha256": "a67b91bf738d781482b4888a10fcff8b17391b87159d2458d5bca4c78d502520",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-inputrules-1.7.0",
+      "url": "https://registry.npmjs.org/prosemirror-inputrules/-/prosemirror-inputrules-1.7.0.tgz",
+      "sha256": "3692458981593ea1aa24fdd4b859c46a5fffddcb5eb6a6e62465726cbbd0d2f5",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-keymap-1.2.3",
+      "url": "https://registry.npmjs.org/prosemirror-keymap/-/prosemirror-keymap-1.2.3.tgz",
+      "sha256": "3131823ce73eaf3487cada22c85b76349da02c114dee3de696f4c1c3c645ca8c",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-model-1.25.13",
+      "url": "https://registry.npmjs.org/prosemirror-model/-/prosemirror-model-1.25.13.tgz",
+      "sha256": "d7cb62718cc012c2eeda679512d3f409220ab15a782fe8a61bd08c010e015a0f",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-schema-list-1.6.1",
+      "url": "https://registry.npmjs.org/prosemirror-schema-list/-/prosemirror-schema-list-1.6.1.tgz",
+      "sha256": "a375c927b071640c53dbe6a568c4c8b89bf8eba4d29dd5777aa1221e17b4f055",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-state-1.4.4",
+      "url": "https://registry.npmjs.org/prosemirror-state/-/prosemirror-state-1.4.4.tgz",
+      "sha256": "ad3eb60bd6db8e74b2576dc0b7c2800d6def362e0e990c9fb108fc4b724ee651",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-tables-1.8.5",
+      "url": "https://registry.npmjs.org/prosemirror-tables/-/prosemirror-tables-1.8.5.tgz",
+      "sha256": "589a633cd06d12c0ab2a210846ea208d3be9dd37f5b068be19f437733f22089b",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-transform-1.13.0",
+      "url": "https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.13.0.tgz",
+      "sha256": "ba4fccd198c58d91f1954b8e952e2c4f4c2f4fa76ee01407e21cd88487c74a7c",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/prosemirror-view-1.44.4",
+      "url": "https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.44.4.tgz",
+      "sha256": "7f582f25457684fa4e89692e19fa025589a3201f9c48e90977706c6d6cb16f87",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/rope-sequence-1.3.4",
+      "url": "https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz",
+      "sha256": "2a483ee02e5a21b59b63a29bca162e6aa2cd8fafb474261040c3d8538a1f067c",
+      "retrieved": "2026-12-18"
+    },
+    {
+      "artifact": "vendor/editor/w3c-keyname-2.2.8",
+      "url": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
+      "sha256": "05d21484026d1f2dd842c843181e391e66d60f1d5dff292d562c3f40302dab36",
+      "retrieved": "2026-12-18"
     }
   ]
 }

@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
             return {
               width: innerWidth, page: document.documentElement.scrollWidth,
               content: document.querySelector('main').getBoundingClientRect().width,
-              rows: rows.length, image: document.querySelector('img')?.naturalWidth,
+              rows: rows.length, image: document.querySelector('img[src]')?.naturalWidth,
               striped: rows.length > 1 && getComputedStyle(rows[0]).backgroundColor !== getComputedStyle(rows[1]).backgroundColor,
               safe: !window.markmanInjected && !document.querySelector('#content script, #content iframe, #content [onerror], #content a[href^="javascript:"]'),
               theme: document.documentElement.dataset.theme,

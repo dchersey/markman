@@ -11,6 +11,20 @@ preserved. Third-party copyright and license grants remain in force.
 | [Marked](https://github.com/markedjs/marked/tree/v18.0.13) | 18.0.13 | MIT; upstream LICENSE also carries the original Markdown BSD-style three-clause notice | Compatible. Retain both copyright notices, permission terms, and disclaimers; do not use upstream names to endorse this project. |
 | [DOMPurify](https://github.com/cure53/DOMPurify/tree/3.2.7) | 3.2.7 | Apache-2.0 OR MPL-2.0 | Markman uses the Apache-2.0 option, which is compatible with GPLv3. Retain the license and attribution. The bundled upstream code is unmodified. |
 
+The editor added on 2026-12-18 (`Sources/Markman/Resources/editor.js`) bundles
+these libraries, all under the MIT (Expat) license, which is GPLv3-compatible;
+the obligation is to keep their copyright and permission notices, which ship as
+`Sources/Markman/Resources/editor-LICENSES`:
+
+| Component | Versions |
+| --- | --- |
+| [ProseMirror](https://github.com/ProseMirror): prosemirror-model, -state, -view, -transform, -commands, -keymap, -history, -inputrules, -schema-list, -gapcursor (© Marijn Haverbeke and others) | 1.25.13, 1.4.4, 1.44.4, 1.13.0, 1.7.2, 1.2.3, 1.5.3, 1.7.0, 1.6.1, 1.4.1 |
+| [prosemirror-tables](https://github.com/ProseMirror/prosemirror-tables) | 1.8.5 |
+| [orderedmap](https://github.com/marijnh/orderedmap), [rope-sequence](https://github.com/marijnh/rope-sequence), [w3c-keyname](https://github.com/marijnh/w3c-keyname) (© Marijn Haverbeke and others) | 2.1.1, 1.3.4, 2.2.8 |
+
+Their sources are in `vendor/editor/`, with download checksums in
+`vendor/provenance.json`.
+
 Marked copyright: © 2018+, MarkedJS; © 2011–2018 Christopher Jeffrey.
 The additional Markdown notice credits © 2004 John Gruber.
 DOMPurify copyright: © 2025 Dr.-Ing. Mario Heiderich, Cure53.
@@ -19,6 +33,7 @@ Full upstream license texts are preserved at:
 
 - `Sources/Markman/Resources/marked-LICENSE`
 - `Sources/Markman/Resources/DOMPurify-LICENSE`
+- `Sources/Markman/Resources/editor-LICENSES`
 
 The exact upstream release sources were inspected for separate NOTICE files;
 none were present. Original license headers in the bundled JavaScript are

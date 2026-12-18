@@ -10,6 +10,7 @@ struct Options {
     var smokeTest = false
     var validateOnly = false
     var reloadTest = false
+    var editTest = false
     static func parse() throws -> Options {
         var result = Options()
         var args = Array(CommandLine.arguments.dropFirst())
@@ -20,13 +21,15 @@ struct Options {
             if !positional && ["--help", "-h"].contains(arg) {
                 print("""
                 Usage: markman [--theme system|light|dark] [--css path] [file.md ...]
-                Opens Markdown in a native, full-width macOS viewer.
+                Opens Markdown in a native, full-width macOS window, to read and to edit.
                 No file: show the file picker. Use -- before paths beginning with -.
-                Shortcuts: ⌘O open · ⌘R reload · ⌘+/⌘- zoom · ⌘0 reset · ⌘W close
+                Shortcuts: ⌘O open · ⌘S save · ⌘R reload · ⌥⌘+/⌥⌘- zoom · ⌘0 reset · ⌘W close
+                Editing: see the Format menu.
                 """)
                 exit(0)
             }
             if !positional && arg == "--reload-test" { result.reloadTest = true; continue }
+            if !positional && arg == "--edit-test" { result.editTest = true; continue }
             if !positional && arg == "--validate-only" { result.validateOnly = true; continue }
             if !positional && arg == "--smoke-test" { result.smokeTest = true; continue }
             if !positional && ["--theme", "--css"].contains(arg) {
@@ -76,6 +79,18 @@ final class LocalImageHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
+/// What the page tells the window: whether there are unsaved changes, and which
+/// link was clicked. Held weakly, so a closed window is let go.
+@MainActor
+final class PageMessages: NSObject, WKScriptMessageHandler {
+    weak var window: DocumentWindow?
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String:Any] else { return }
+        if let dirty = body["dirty"] as? Bool { window?.setDirty(dirty) }
+        if let open = body["open"] as? String, let url = URL(string:open) { window?.follow(url) }
+    }
+}
+
 @MainActor
 final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDelegate {
     let web: WKWebView
@@ -83,6 +98,8 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     let options: Options
     var markdown: String
     var ready = false
+    var dirty = false
+    var asking = false
     var smokeStep = 0
     var watcher: DocumentWatcher?
     init(file: URL, options: Options) throws {
@@ -91,8 +108,10 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         markdown = try String(contentsOf:file, encoding:.utf8)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(LocalImageHandler(), forURLScheme:"markman-local")
+        let messages = PageMessages()
+        config.userContentController.add(messages, name:"markman")
         // Only our bundled scripts execute; Markdown HTML is sanitized before insertion.
-        for name in ["marked.js", "purify.js", "viewer.js"] {
+        for name in ["marked.js", "purify.js", "editor.js", "viewer.js"] {
             config.userContentController.addUserScript(WKUserScript(source:resource(name), injectionTime:.atDocumentEnd, forMainFrameOnly:true))
         }
         web = WKWebView(frame:.zero, configuration:config)
@@ -105,15 +124,17 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         window.isReleasedWhenClosed = false
         super.init(window:window)
         window.delegate = self
+        messages.window = self
         watcher = DocumentWatcher(file:file, initialText:markdown) { [weak self] text in
             guard let self, self.markdown != text else { return }
+            if self.dirty { self.changedOutside(text); return }
             self.markdown = text
             if self.ready { self.render() }
         }
         web.navigationDelegate = self
         web.allowsBackForwardNavigationGestures = false
         web.allowsMagnification = true
-        let css = (resource("viewer.css") + "\n" + options.css).replacingOccurrences(of:"</style", with:"<\\/style", options:.caseInsensitive)
+        let css = (resource("editor.css") + "\n" + resource("viewer.css") + "\n" + options.css).replacingOccurrences(of:"</style", with:"<\\/style", options:.caseInsensitive)
         let html = """
         <!doctype html><html data-theme="\(options.theme)"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -149,19 +170,108 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         }
     }
     func reload() {
+        guard !dirty else { askToDiscard(); return }
         do { markdown = try String(contentsOf:file, encoding:.utf8); if ready { render() } }
         catch { show(error) }
     }
     func show(_ error: Error) { NSAlert(error:error).runModal() }
+    func setDirty(_ value: Bool) { dirty = value; window?.isDocumentEdited = value }
+
+    /// Writes the document as it stands to its file. `done` hears whether it was written.
+    func save(then done: (@MainActor (Bool) -> Void)? = nil) {
+        web.callAsyncJavaScript("return window.markman.markdown()", arguments:[:], in:nil, in:.page) { [weak self] result in
+            guard let self else { return }
+            do {
+                guard let text = try result.get() as? String else { throw Failure("The document could not be read back from the page") }
+                // A link is written through, not replaced by a file.
+                try text.write(to:self.file.resolvingSymlinksInPath(), atomically:true, encoding:.utf8)
+                self.markdown = text
+                self.watcher?.wrote(text)
+                self.setDirty(false)
+                self.web.evaluateJavaScript("window.markman.saved()")
+                done?(true)
+            } catch { self.show(error); done?(false) }
+        }
+    }
+    func run(_ command: String) {
+        web.callAsyncJavaScript("window.markman.run(name)", arguments:["name":command], in:nil, in:.page)
+    }
+
+    /// Asks what to do with unsaved changes. `done` hears whether to go on (close, quit).
+    func askToSave(_ done: @escaping @MainActor (Bool) -> Void) {
+        guard let window, !asking else { done(false); return }
+        asking = true
+        let alert = NSAlert()
+        alert.messageText = "Do you want to save the changes made to “\(file.lastPathComponent)”?"
+        alert.informativeText = "Your changes will be lost if you don’t save them."
+        alert.addButton(withTitle:"Save")
+        alert.addButton(withTitle:"Cancel")
+        alert.addButton(withTitle:"Don’t Save")
+        alert.beginSheetModal(for:window) { [weak self] response in
+            self?.asking = false
+            switch response {
+            case .alertFirstButtonReturn: if let self { self.save(then:done) } else { done(false) }
+            case .alertThirdButtonReturn: done(true)
+            default: done(false)
+            }
+        }
+    }
+    func askToDiscard() {
+        guard let window, !asking else { return }
+        asking = true
+        let alert = NSAlert()
+        alert.messageText = "Reload “\(file.lastPathComponent)” from disk?"
+        alert.informativeText = "The changes you have not saved will be lost."
+        alert.addButton(withTitle:"Reload")
+        alert.addButton(withTitle:"Cancel")
+        alert.beginSheetModal(for:window) { [weak self] response in
+            guard let self else { return }
+            self.asking = false
+            if response == .alertFirstButtonReturn { self.setDirty(false); self.reload() }
+        }
+    }
+    /// The file changed on disk while there are unsaved changes here.
+    func changedOutside(_ text: String) {
+        guard let window, !asking else { return }
+        asking = true
+        let alert = NSAlert()
+        alert.messageText = "“\(file.lastPathComponent)” was changed by another program."
+        alert.informativeText = "You have changes here that are not saved. Reloading loses them; keeping yours means your next save replaces the other program’s."
+        alert.addButton(withTitle:"Keep Mine")
+        alert.addButton(withTitle:"Reload")
+        alert.beginSheetModal(for:window) { [weak self] response in
+            guard let self else { return }
+            self.asking = false
+            if response == .alertSecondButtonReturn {
+                self.markdown = text
+                self.setDirty(false)
+                if self.ready { self.render() }
+            }
+        }
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard dirty else { return true }
+        askToSave { [weak self] proceed in
+            guard proceed, let self else { return }
+            self.setDirty(false)
+            self.window?.close()
+        }
+        return false
+    }
+
+    /// Where a link leads: another Markdown file opens here, the web in the browser.
+    func follow(_ url: URL) {
+        if (url.isFileURL || url.scheme == "markman-local") && ["md","markdown","mdown"].contains(url.pathExtension.lowercased()) {
+            (NSApp.delegate as? AppDelegate)?.open(URL(fileURLWithPath:url.path))
+        } else if ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+    }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard action.navigationType == .linkActivated, let url = action.request.url else {
             decisionHandler(action.navigationType == .other && !ready ? .allow : .cancel); return
         }
         if url.fragment != nil && url.path == (web.url?.path ?? file.deletingLastPathComponent().path) {
             web.callAsyncJavaScript("document.getElementById(id)?.scrollIntoView()", arguments:["id":url.fragment!.removingPercentEncoding ?? url.fragment!], in:nil, in:.page)
-        } else if (url.isFileURL || url.scheme == "markman-local") && ["md","markdown","mdown"].contains(url.pathExtension.lowercased()) {
-            (NSApp.delegate as? AppDelegate)?.open(URL(fileURLWithPath:url.path))
-        } else if ["https", "http", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+        } else { follow(url) }
         decisionHandler(.cancel)
     }
     func checkRendering() {
@@ -173,7 +283,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
             table:table?.getBoundingClientRect().width ?? 0, rows:rows.length,
             striped:rows.length > 1 && getComputedStyle(rows[1]).backgroundColor !== getComputedStyle(rows[0]).backgroundColor,
             safe:!window.markmanInjected && !document.querySelector('#content script, #content iframe, #content [onerror], #content a[href^="javascript:"]'),
-            image:document.querySelector('img')?.naturalWidth ?? 0, base:document.baseURI, src:document.querySelector('img')?.src ?? ""};
+            image:document.querySelector('img[src]')?.naturalWidth ?? 0, base:document.baseURI, src:document.querySelector('img[src]')?.src ?? ""};
         })()
         """) { [weak self] result, error in
             guard let self, let values = result as? [String:Any], error == nil,
@@ -223,12 +333,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if options.editTest {
+            Task { @MainActor in
+                do { try await checkEditing(); exit(0) }
+                catch { print("Editing check failed: \(error)"); exit(1) }
+            }
+            return
+        }
         let files = options.files.isEmpty ? pendingFiles : options.files
         launched = true
         if files.isEmpty { chooseFile() } else { files.forEach(open) }
         NSApp.activate(ignoringOtherApps:true)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let unsaved = documents.filter { $0.dirty }
+        guard !unsaved.isEmpty else { return .terminateNow }
+        review(unsaved[...])
+        return .terminateLater
+    }
+    /// Each window with unsaved changes is asked about in turn; one Cancel stops the quit.
+    func review(_ rest: ArraySlice<DocumentWindow>) {
+        guard let document = rest.first else { NSApp.reply(toApplicationShouldTerminate:true); return }
+        document.window?.makeKeyAndOrderFront(nil)
+        document.askToSave { [weak self] proceed in
+            guard proceed else { NSApp.reply(toApplicationShouldTerminate:false); return }
+            document.setDirty(false)
+            self?.review(rest.dropFirst())
+        }
+    }
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         // AppKit also sends positional CLI arguments as an initial open-files event.
         // Our parser already owns those arguments, including option values.
@@ -255,6 +388,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     var current: DocumentWindow? { documents.first { $0.window == NSApp.keyWindow } }
     @objc func reload() { current?.reload() }
+    @objc func saveDocument() { current?.save() }
+    @objc func format(_ item: NSMenuItem) {
+        if let command = item.representedObject as? String { current?.run(command) }
+    }
     @objc func zoomIn() { if let web = current?.web { web.pageZoom = min(3,web.pageZoom + 0.1) } }
     @objc func zoomOut() { if let web = current?.web { web.pageZoom = max(0.5,web.pageZoom - 0.1) } }
     @objc func zoomReset() { current?.web.pageZoom = 1 }
@@ -267,21 +404,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func menu(_ title: String) -> NSMenu {
             let item = NSMenuItem(); let sub = NSMenu(title:title); item.submenu = sub; bar.addItem(item); return sub
         }
-        func add(_ menu:NSMenu, _ title:String, _ action:Selector, _ key:String, target:AnyObject? = nil) {
+        func add(_ menu:NSMenu, _ title:String, _ action:Selector, _ key:String, target:AnyObject? = nil, with modifiers:NSEvent.ModifierFlags = .command) {
             let item = menu.addItem(withTitle:title, action:action, keyEquivalent:key); item.target = target
+            item.keyEquivalentModifierMask = modifiers
+        }
+        // A command of the editor (editor/src/index.js, COMMANDS), run from a menu.
+        func command(_ menu:NSMenu, _ title:String, _ name:String, _ key:String, with modifiers:NSEvent.ModifierFlags = .command) {
+            let item = menu.addItem(withTitle:title, action:#selector(format(_:)), keyEquivalent:key)
+            item.target = self; item.representedObject = name; item.keyEquivalentModifierMask = modifiers
         }
         let app = menu("Markman")
         add(app,"Quit Markman",#selector(NSApplication.terminate(_:)),"q")
         let file = menu("File")
         add(file,"Open…",#selector(chooseFile),"o",target:self)
+        add(file,"Save",#selector(saveDocument),"s",target:self)
         add(file,"Reload",#selector(reload),"r",target:self)
         add(file,"Close",#selector(NSWindow.performClose(_:)),"w")
         let edit = menu("Edit")
+        command(edit,"Undo","undo","z")
+        command(edit,"Redo","redo","z",with:[.command,.shift])
+        edit.addItem(.separator())
+        add(edit,"Cut",#selector(NSText.cut(_:)),"x")
         add(edit,"Copy",#selector(NSText.copy(_:)),"c")
+        add(edit,"Paste",#selector(NSText.paste(_:)),"v")
+        add(edit,"Paste and Match Style",#selector(NSTextView.pasteAsPlainText(_:)),"v",with:[.command,.option,.shift])
         add(edit,"Select All",#selector(NSText.selectAll(_:)),"a")
+        let format = menu("Format")
+        command(format,"Next Line Style","kind-next","]")
+        command(format,"Previous Line Style","kind-previous","[")
+        format.addItem(withTitle:"Text → Bullet → To-Do → Quote → Code", action:nil, keyEquivalent:"")
+        format.addItem(.separator())
+        command(format,"Heading, or Larger Heading","heading-more","=")
+        command(format,"Smaller Heading, or Text","heading-less","-")
+        format.addItem(.separator())
+        command(format,"Bold","bold","b")
+        command(format,"Italic","italic","i")
+        command(format,"Code","code","e")
+        command(format,"Strikethrough","strike","x",with:[.command,.shift])
+        command(format,"Link…","link","k")
+        format.addItem(.separator())
+        command(format,"Indent","indent","\t",with:[])
+        command(format,"Outdent","outdent","\t",with:[.shift])
+        format.addItem(.separator())
+        command(format,"Add Table Row Below","row-below","\r")
+        command(format,"Add Table Column to the Right","column-right","\r",with:[.command,.shift])
         let view = menu("View")
-        add(view,"Zoom In",#selector(zoomIn),"=",target:self)
-        add(view,"Zoom Out",#selector(zoomOut),"-",target:self)
+        add(view,"Zoom In",#selector(zoomIn),"=",target:self,with:[.command,.option])
+        add(view,"Zoom Out",#selector(zoomOut),"-",target:self,with:[.command,.option])
         add(view,"Actual Size",#selector(zoomReset),"0",target:self)
         view.addItem(.separator())
         for name in ["system","light","dark"] {

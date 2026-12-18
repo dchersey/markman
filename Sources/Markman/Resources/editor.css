@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The editor's own rules: what editing needs, and the colours of headings, markers
+   and links. A host sets these, anywhere above the editor:
+     --md-heading (or --md-heading-1 … -4), --md-marker, --md-link, --md-quote,
+     --md-code, --md-rule, --md-done
+   Type, measure and spacing are the host's. */
+.md-editor { position: relative; }
+.md-editor .ProseMirror { white-space: pre-wrap; word-wrap: break-word; outline: none; min-height: 3em; }
+.md-editor .ProseMirror[contenteditable="false"] { cursor: auto; }
+
+.md-editor h1 { color: var(--md-heading-1, var(--md-heading, inherit)); }
+.md-editor h2 { color: var(--md-heading-2, var(--md-heading, inherit)); }
+.md-editor h3 { color: var(--md-heading-3, var(--md-heading, inherit)); }
+.md-editor h4, .md-editor h5, .md-editor h6 { color: var(--md-heading-4, var(--md-heading, inherit)); }
+.md-editor a { color: var(--md-link, LinkText); cursor: pointer; }
+.md-editor li::marker { color: var(--md-marker, currentColor); font-variant-numeric: tabular-nums; }
+.md-editor blockquote { color: var(--md-quote, inherit); border-left: 3px solid var(--md-marker, currentColor); }
+.md-editor code, .md-editor pre { color: var(--md-code, inherit); }
+
+/* lists written without blank lines between their items */
+.md-editor [data-tight] > li > p, .md-editor [data-tight] > li > .md-item > p { margin-top: 0; margin-bottom: 0; }
+
+/* to-dos */
+.md-editor li[data-task] { list-style: none; position: relative; }
+.md-editor .md-task {
+  position: absolute; left: -1.45em; top: 0.3em; width: 0.95em; height: 0.95em; box-sizing: border-box;
+  border: 1.5px solid var(--md-marker, currentColor); border-radius: 0.2em; cursor: pointer; user-select: none;
+  display: grid; place-items: center; line-height: 1;
+}
+.md-editor .md-task::after { font-size: 0.72em; font-weight: 700; }
+.md-editor li[data-task="done"] > .md-task { background: var(--md-marker, currentColor); }
+.md-editor li[data-task="done"] > .md-task::after { content: "✓"; color: Canvas; }
+.md-editor li[data-task="obsolete"] > .md-task { border-color: var(--md-done, GrayText); }
+.md-editor li[data-task="obsolete"] > .md-task::after { content: "–"; color: var(--md-done, GrayText); }
+.md-editor li[data-task="done"] > .md-item > p:first-child,
+.md-editor li[data-task="obsolete"] > .md-item > p:first-child { color: var(--md-done, GrayText); }
+.md-editor li[data-task="obsolete"] > .md-item > p:first-child { text-decoration: line-through; }
+.md-editor .md-item > :first-child { margin-top: 0; }
+.md-editor .md-item > :last-child { margin-bottom: 0; }
+
+/* Markdown kept as written */
+.md-editor .md-raw { border-left: 3px solid var(--md-rule, GrayText); padding-left: 0.8em; margin: 1em 0; }
+.md-editor .md-raw > pre { margin: 0; white-space: pre-wrap; opacity: 0.7; background: none; border: 0; padding: 0; }
+.md-editor .md-raw[data-kind="html"] { border-left: 0; padding-left: 0; }
+.md-editor .md-raw-inline { opacity: 0.6; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.md-editor .ProseMirror-selectednode { outline: 2px solid var(--md-link, Highlight); outline-offset: 2px; }
+
+/* tables */
+.md-editor .table-scroll { overflow-x: auto; }
+.md-editor td, .md-editor th { min-width: 2.5em; vertical-align: top; }
+.md-editor [data-align="center"] { text-align: center; }
+.md-editor [data-align="right"] { text-align: right; }
+.md-editor [data-align="left"] { text-align: left; }
+.md-editor .selectedCell { background: color-mix(in srgb, var(--md-link, Highlight) 16%, transparent); }
+
+/* the address of a link, being edited */
+.md-editor .md-link-edit { position: absolute; z-index: 20; margin: 0; }
+.md-editor .md-link-edit input {
+  width: min(28em, 80vw); font: inherit; font-size: 0.9em; padding: 0.35em 0.6em;
+  color: CanvasText; background: Canvas; border: 1px solid var(--md-rule, GrayText); border-radius: 0.4em;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+
+/* ProseMirror's gap cursor */
+.md-editor .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+.md-editor .ProseMirror-gapcursor::after {
+  content: ""; display: block; position: absolute; top: -2px; width: 20px;
+  border-top: 1px solid currentColor; animation: md-gap 1.1s steps(2, start) infinite;
+}
+@keyframes md-gap { to { visibility: hidden; } }
+.md-editor .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+@media (prefers-reduced-motion: reduce) { .md-editor .ProseMirror-gapcursor::after { animation: none; } }

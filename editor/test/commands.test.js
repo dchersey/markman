@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { history, undo } from "prosemirror-history";
+import { tableEditing } from "prosemirror-tables";
+import { parseMarkdown } from "../src/parse.js";
+import { serializeDoc } from "../src/serialize.js";
+import { autolink } from "../src/typing.js";
+import * as c from "../src/commands.js";
+
+// A document under edit, without a screen: commands run on its state.
+class Doc {
+  constructor(markdown, options = {}) {
+    const read = parseMarkdown(markdown, options);
+    this.source = read.source;
+    this.state = EditorState.create({ doc: read.doc, plugins: [history(), tableEditing(), autolink] });
+  }
+  /** Puts the caret after the first occurrence of `text` (or selects from it to `until`). */
+  at(text, until) {
+    const find = (needle, end) => {
+      let found = null;
+      this.state.doc.descendants((node, pos) => {
+        if (found === null && node.isText && node.text.includes(needle)) found = pos + node.text.indexOf(needle) + (end ? needle.length : 0);
+      });
+      assert.notEqual(found, null, `"${needle}" is in the document`);
+      return found;
+    };
+    const anchor = find(text, !until), head = until ? find(until, true) : anchor;
+    this.state = this.state.apply(this.state.tr.setSelection(TextSelection.create(this.state.doc, anchor, head)));
+    return this;
+  }
+  run(command) {
+    const done = command(this.state, (tr) => { this.state = this.state.apply(tr); });
+    assert.ok(done, "the command applies here");
+    return this;
+  }
+  type(text) { this.state = this.state.apply(this.state.tr.insertText(text)); return this; }
+  get markdown() {
+    const written = serializeDoc(this.state.doc, this.source);
+    this.source = written.source;
+    return written.text;
+  }
+}
+
+test("an edit to one block leaves every other block as it was written", () => {
+  const before = "# Title\n\n*   odd   bullet\n*   second\n\nfirst para\nwrapped line\n\n| a|b |\n|-|-|\n|1|2|\n\n__bold__ and _em_ end\n";
+  const doc = new Doc(before).at("first para").type(" EDITED");
+  assert.equal(doc.markdown, before.replace("first para", "first para EDITED"));
+});
+
+test("undoing an edit gives the file back exactly", () => {
+  const before = "*   odd   bullet\n*   second\n\n__bold__ text\n";
+  const doc = new Doc(before).at("odd").type("XX").at("bold").type("YY");
+  doc.run(undo).run(undo);
+  assert.equal(doc.markdown, before);
+});
+
+test("an edit saved and then undone is written as the block was first read", () => {
+  const before = "intro\n\n__bold__ text\n\nend\n";
+  const doc = new Doc(before).at("bold").type("YY");
+  assert.equal(doc.markdown, "intro\n\n**boldYY** text\n\nend\n");
+  doc.run(undo);
+  assert.equal(doc.markdown, before);
+});
+
+test("editing one item of a list leaves the other items as they were written", () => {
+  const before = "*   one   spaced\n*   two   spaced\n*   three\n";
+  const doc = new Doc(before).at("three").type("!");
+  assert.equal(doc.markdown, "*   one   spaced\n*   two   spaced\n* three!\n");
+});
+
+test("a new item inside a numbered list renumbers the ones after it", () => {
+  const doc = new Doc("1. one\n2. two\n3. three\n").at("one").run(c.enter).type("new");
+  assert.equal(doc.markdown, "1. one\n2. new\n3. two\n4. three\n");
+});
+
+test("numbering past nine keeps what an item holds inside it", () => {
+  const items = Array.from({ length: 9 }, (_, i) => `${i + 1}. item ${i + 1}`).join("\n");
+  const doc = new Doc(items + "\n   - nested under nine\n").at("item 1").run(c.enter).type("new");
+  const out = doc.markdown;
+  assert.match(out, /\n10\. item 9\n    - nested under nine\n$/);
+  assert.equal(new Doc(out).state.doc.firstChild.lastChild.childCount, 2);
+});
+
+test("the kind of a line goes round: text, bullet, to-do, quote, code, text", () => {
+  const doc = new Doc("line\n").at("line");
+  const seen = [];
+  for (let i = 0; i < 5; i++) seen.push(doc.run(c.cycleKind(1)).markdown);
+  assert.deepEqual(seen, ["- line\n", "- [ ] line\n", "> line\n", "```\nline\n```\n", "line\n"]);
+  const back = [];
+  for (let i = 0; i < 5; i++) back.push(doc.run(c.cycleKind(-1)).markdown);
+  assert.deepEqual(back, ["```\nline\n```\n", "> line\n", "- [ ] line\n", "- line\n", "line\n"]);
+});
+
+test("a selection of lines changes kind together, and becomes one code block", () => {
+  const doc = new Doc("one\n\ntwo\n\nthree\n").at("one", "two");
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "- one\n- two\n\nthree\n");
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "- [ ] one\n- [ ] two\n\nthree\n");
+  doc.run(c.cycleKind(1));
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "```\none\ntwo\n```\n\nthree\n");
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "one\n\ntwo\n\nthree\n");
+});
+
+test("a bullet in a star list stays a star bullet when it becomes a to-do", () => {
+  assert.equal(new Doc("* a\n* b\n").at("b").run(c.cycleKind(1)).markdown, "* a\n* [ ] b\n");
+});
+
+test("text becomes a heading at the level of the one above, and grows and shrinks", () => {
+  const doc = new Doc("### Above\n\ntext\n").at("text").run(c.headingMore);
+  assert.equal(doc.markdown, "### Above\n\n### text\n");
+  assert.equal(doc.run(c.headingMore).markdown, "### Above\n\n## text\n");
+  assert.equal(doc.run(c.headingLess).run(c.headingLess).markdown, "### Above\n\n#### text\n");
+  doc.run(c.headingLess).run(c.headingLess);
+  assert.equal(doc.run(c.headingLess).markdown, "### Above\n\ntext\n");
+  assert.equal(new Doc("text\n").at("text").run(c.headingMore).markdown, "## text\n");
+});
+
+test("Tab and Shift-Tab move a list item in and out", () => {
+  const doc = new Doc("- a\n- b\n- c\n").at("b").run(c.tab);
+  assert.equal(doc.markdown, "- a\n  - b\n- c\n");
+  assert.equal(doc.run(c.backTab).markdown, "- a\n- b\n- c\n");
+});
+
+test("Enter after a to-do starts another, open", () => {
+  assert.equal(new Doc("- [x] done\n").at("done").run(c.enter).type("next").markdown, "- [x] done\n- [ ] next\n");
+});
+
+test("a to-do box toggles, and can be dropped", () => {
+  const doc = new Doc("- [ ] a\n");
+  assert.equal(doc.run(c.toggleTask(1, false)).markdown, "- [x] a\n");
+  assert.equal(doc.run(c.toggleTask(1, true)).markdown, "- [-] a\n");
+  assert.equal(doc.run(c.toggleTask(1, true)).markdown, "- [ ] a\n");
+});
+
+const table = "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n";
+
+test("a row is added below, in the middle and at the end", () => {
+  assert.equal(new Doc(table).at("1").run(c.rowBelow).type("n").markdown, "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| n   |     |\n| 3   | 4   |\n");
+  assert.equal(new Doc(table).at("4").run(c.rowBelow).type("n").markdown, "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n|     | n   |\n");
+  assert.equal(new Doc(table).at("a").run(c.rowBelow).type("n").markdown, "| a   | b   |\n| --- | --- |\n| n   |     |\n| 1   | 2   |\n| 3   | 4   |\n");
+});
+
+test("a column is added to the right, in the middle and at the end", () => {
+  assert.equal(new Doc(table).at("1").run(c.columnRight).type("n").markdown, "| a   |     | b   |\n| --- | --- | --- |\n| 1   | n   | 2   |\n| 3   |     | 4   |\n");
+  assert.equal(new Doc(table).at("b").run(c.columnRight).type("n").markdown, "| a   | b   | n   |\n| --- | --- | --- |\n| 1   | 2   |     |\n| 3   | 4   |     |\n");
+});
+
+test("Tab walks the cells and adds a row after the last; Enter goes down", () => {
+  // Tab selects what the next cell holds, so typing replaces it
+  const doc = new Doc(table).at("3").run(c.tab).type("!");
+  assert.match(doc.markdown, /\| 3   \| !   \|/);
+  assert.equal(doc.run(c.tab).type("n").markdown, "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | !   |\n| n   |     |\n");
+  assert.match(new Doc(table).at("1").run(c.enter).type("!").markdown, /\| !3  \| 4   \|/);
+});
+
+test("Backspace in an empty row or column takes it away", () => {
+  const doc = new Doc(table).at("4").run(c.rowBelow).run(c.tableBackspace);
+  assert.equal(doc.markdown, table);
+  assert.equal(new Doc(table).at("2").run(c.columnRight).run(c.tableBackspace).markdown, table);
+});
+
+test("alignment and a bar inside a cell survive an edit", () => {
+  const before = "| l | r |\n|:--|--:|\n| a \\| b | 2 |\n";
+  assert.equal(new Doc(before).at("2").type("!").markdown, "| l      | r   |\n| :----- | --: |\n| a \\| b | 2!  |\n");
+});
+
+test("a line written as a table row becomes a table", () => {
+  const doc = new Doc("| name | size |\n").at("size |").run(c.enter).type("x");
+  assert.equal(doc.markdown, "| name | size |\n| ---- | ---- |\n| x    |      |\n");
+});
+
+test("three backticks and Enter start a code block", () => {
+  assert.equal(new Doc("x\n").at("x", "x").type("```js").run(c.enter).type("let a").markdown, "```js\nlet a\n```\n");
+});
+
+test("a web address becomes a link once the caret has left it, written back bare", () => {
+  const doc = new Doc("see \n").at("see").type(" https://example.org/a");
+  assert.equal(doc.state.doc.firstChild.lastChild.marks.length, 0);
+  doc.type(" now");
+  const link = doc.state.doc.firstChild.child(1);
+  assert.equal(link.marks[0].attrs.href, "https://example.org/a");
+  assert.equal(doc.markdown, "see https://example.org/a now\n");
+});
+
+test("a link is made, changed and removed", () => {
+  const doc = new Doc("read this now\n").at("this", "this").run(c.setLink("https://example.org"));
+  assert.equal(doc.markdown, "read [this](https://example.org) now\n");
+  doc.at("thi").run(c.setLink("https://other.example"));
+  assert.equal(doc.markdown, "read [this](https://other.example) now\n");
+  assert.equal(doc.at("thi").run(c.setLink("")).markdown, "read this now\n");
+});
+
+test("bold and italic are written with the file's signs", () => {
+  const doc = new Doc("plain words here\n").at("words", "words").run(c.bold);
+  assert.equal(doc.markdown, "plain **words** here\n");
+  assert.equal(doc.run(c.italic).markdown, "plain ***words*** here\n");
+});
+
+test("where every newline is a line break, they stay newlines", () => {
+  const before = "one\ntwo\nthree\n";
+  const doc = new Doc(before, { breaks: true }).at("three").type("!");
+  assert.equal(doc.markdown, "one\ntwo\nthree!\n");
+});
+
+test("text that looks like Markdown is written so that it stays text", () => {
+  const doc = new Doc("x\n").at("x").type(" 2 * 3 * 4 and # and [a](b) <b>");
+  const again = new Doc(doc.markdown);
+  assert.equal(again.state.doc.textContent, "x 2 * 3 * 4 and # and [a](b) <b>");
+  assert.equal(new Doc("x\n").at("x", "x").type("# not a heading").markdown, "\\# not a heading\n");
+  assert.equal(new Doc("x\n").at("x", "x").type("1. not a list").markdown, "1\\. not a list\n");
+});
