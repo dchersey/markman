@@ -5,7 +5,10 @@ import { tableNodes } from "prosemirror-tables";
 
 /** An address a link or picture may carry: no scheme, or one known to be harmless. */
 export function safeUrl(url) {
-  const scheme = /^\s*([a-z][a-z0-9+.-]*):/i.exec(url || "");
+  // read as a browser reads it: tabs and line ends dropped wherever they are, and
+  // control characters and spaces at the ends ("java\tscript:" is "javascript:")
+  const read = String(url || "").replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "");
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(read);
   return !scheme || ["http", "https", "mailto", "tel", "markman-local"].includes(scheme[1].toLowerCase());
 }
 
@@ -31,10 +34,10 @@ const nodes = {
   },
 
   heading: {
-    attrs: { level: { default: 2 } },
+    attrs: { level: { default: 2, validate: (level) => { if (![1, 2, 3, 4, 5, 6].includes(level)) throw new RangeError("heading level"); } } },
     content: "inline*", group: "block", defining: true,
     parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: "h" + level, attrs: { level } })),
-    toDOM: (node) => ["h" + node.attrs.level, 0],
+    toDOM: (node) => ["h" + ([1, 2, 3, 4, 5, 6].includes(node.attrs.level) ? node.attrs.level : 6), 0],
   },
 
   blockquote: {

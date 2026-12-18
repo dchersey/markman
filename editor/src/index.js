@@ -195,8 +195,15 @@ export function create(element, options = {}) {
     try { own = JSON.parse(event.clipboardData.getData(SLICE) || "null"); } catch { own = null; }
     // only if the plain text beside it is still what was copied with it
     if (!own || own.text !== event.clipboardData.getData("text/plain")) return false;
+    // The clipboard is not ours alone. What arrives is used only if it is a sound
+    // piece of a document and says exactly what the Markdown beside it says: then it
+    // holds nothing that reading that Markdown would not give.
     let slice;
-    try { slice = Slice.fromJSON(schema, own.slice); } catch { return false; }
+    try {
+      slice = Slice.fromJSON(schema, own.slice);
+      slice.content.forEach((node) => node.check());
+      if (fragmentMarkdown(slice.content, source) !== own.text) return false;
+    } catch { return false; }
     event.preventDefault();
     view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
     return true;

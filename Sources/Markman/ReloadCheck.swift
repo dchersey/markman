@@ -103,13 +103,14 @@ func checkEditing() async throws {
     // asking, and the closing is announced with the file's path.
     let copy = directory.appendingPathComponent("handed over.md")
     try "# Copy\n\nHanded over.\n".write(to:copy, atomically:true, encoding:.utf8)
-    setxattr(copy.path, DocumentWindow.autosaveMark, "1", 1, 0, 0)
+    DocumentWindow.mark(copy, as:"check-copy-7")
     let handed = try DocumentWindow(file:copy, options:Options())
     handed.showWindow(nil)
-    final class Heard: @unchecked Sendable { var path: String? }
+    final class Heard: @unchecked Sendable { var path: String?; var count = 0 }
     let heard = Heard()
     let observer = DistributedNotificationCenter.default().addObserver(forName:DocumentWindow.closedNote, object:nil, queue:.main) { note in
         heard.path = note.object as? String
+        heard.count += 1
     }
     defer { DistributedNotificationCenter.default().removeObserver(observer) }
     func js2(_ script: String) async -> Any? { try? await handed.web.evaluateJavaScript(script) }
@@ -126,7 +127,17 @@ func checkEditing() async throws {
     try await wait("the copy's unsaved mark") { handed.dirty }
     handed.window?.performClose(nil)
     try await wait("the copy to be saved by closing") { (try? String(contentsOf:copy, encoding:.utf8)) == "# Copy\n\nHanded over. Changed\n" }
-    try await wait("the window to close and say so") { handed.window?.isVisible != true && heard.path == copy.path }
-    guard DocumentWindow.marked(copy) else { throw Failure("Editing: the saved copy lost its mark") }
+    try await wait("the window to close and say so") { handed.window?.isVisible != true && heard.path == "check-copy-7" }
+    guard DocumentWindow.mark(of:copy) == "check-copy-7" else { throw Failure("Editing: the saved copy lost its mark") }
+    // a document nobody handed over closes without a word (the first document stays
+    // open meanwhile: closing the last window ends the program)
+    let plain = directory.appendingPathComponent("plain.md")
+    try "# Plain\n".write(to:plain, atomically:true, encoding:.utf8)
+    let ordinary = try DocumentWindow(file:plain, options:Options())
+    ordinary.showWindow(nil)
+    try await wait("the ordinary document to show") { ordinary.ready }
+    ordinary.close()
+    try await Task.sleep(for:.milliseconds(500))
+    guard heard.count == 1 else { throw Failure("Editing: the closing of an ordinary document was announced (\(heard.count) heard)") }
     print("Native editing passed: copy gives Markdown, edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced.")
 }

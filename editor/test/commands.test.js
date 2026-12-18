@@ -226,3 +226,13 @@ test("a copied selection is Markdown: part of a line keeps emphasis and link tar
   assert.equal(copied("Title", "Plain"), "# Title\n\nPlain");
   assert.equal(copied("one", "two"), "* one\n* two");
 });
+
+test("an address is judged as a browser would read it", async () => {
+  const { safeUrl } = await import("../src/schema.js");
+  for (const bad of ["javascript:alert(1)", "java\tscript:alert(1)", "java\nscript:alert(1)", "\u0001javascript:alert(1)", " JaVaScRiPt:alert(1)", "j\ra\tv\nascript:x", "data:text/html,x", "vbscript:x", "file:///etc/passwd"]) {
+    assert.equal(safeUrl(bad), false, JSON.stringify(bad));
+  }
+  for (const good of ["https://example.org/a", "http://x.com", "mailto:a@b.c", "tel:+1", "other file.md", "#section", "../a/b.png", "markman-local:///a.png", "", "a:b/c".slice(2)]) {
+    assert.equal(safeUrl(good), true, JSON.stringify(good));
+  }
+});

@@ -189,8 +189,8 @@ The Linux prototype shows the document without editing it for now, in the same c
 
 A program that hands Markman a file to edit on its behalf (a notes app opening one note, say) can say so, and hear when you are done:
 
-- A file carrying the extended attribute `org.hersey.markman.autosave` (any value) is that program's working copy: closing its window, or quitting Markman, saves it without asking. `xattr -w org.hersey.markman.autosave 1 file.md` sets it.
-- When a document's window closes, Markman posts the distributed notification `org.hersey.markman.closed`, whose object is the file's path.
+- A file carrying the extended attribute `org.hersey.markman.autosave` is that program's working copy: closing its window, or quitting Markman, saves it without asking. The attribute's value is the program's own name for the copy, up to 256 bytes: `xattr -w org.hersey.markman.autosave my-copy-1 file.md`.
+- When the window of such a copy closes, Markman posts the distributed notification `org.hersey.markman.closed`, whose object is that value. Any program can listen to these, so no path is sent, and other documents are not announced.
 
 ## Themes
 

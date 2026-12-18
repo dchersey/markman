@@ -34,8 +34,9 @@ MARKMAN_APP="$ROOT/.build/Markman.app" "$LAUNCHER_TEST/Release Test/bin/markman"
 if MARKMAN_APP="$LAUNCHER_TEST/missing.app" "$LAUNCHER_TEST/Release Test/bin/markman" --help 2>/dev/null; then exit 1; fi
 CLANG_MODULE_CACHE_PATH="$ROOT/.build/clang-cache" swiftc -parse-as-library   Sources/Markman/DocumentWatcher.swift tests/watcher/main.swift -o .build/test-watcher
 .build/test-watcher
-"$BIN" --reload-test
-"$BIN" --edit-test
+# Each must say that it passed: an early exit is not a pass.
+said="$("$BIN" --reload-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native automatic reload passed"* ]]
+said="$("$BIN" --edit-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native editing passed"* ]]
 "$BIN" --smoke-test --theme light tests/fixtures/rendering.md
 "$BIN" --smoke-test --theme dark tests/fixtures/rendering.md
 printf 'All checks passed. Screenshot: /tmp/markman-smoke.png\n'

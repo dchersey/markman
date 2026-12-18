@@ -103,16 +103,32 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     /// The file is another program's working copy (it carries the mark below): it is
     /// saved when its window closes or Markman quits, without asking.
     var autosave = false
+    /// The mark's value: what the other program calls this copy.
+    var handle: String?
     static let autosaveMark = "org.hersey.markman.autosave"
-    /// Posted to every program when a document's window has closed; its object is the file's path.
+    /// Posted when the window of such a copy has closed; its object is the mark's value.
+    /// Other documents are not announced, and no path is: any program can listen.
     static let closedNote = Notification.Name("org.hersey.markman.closed")
-    static func marked(_ file: URL) -> Bool { getxattr(file.path, autosaveMark, nil, 0, 0, 0) >= 0 }
+    static func marked(_ file: URL) -> Bool { mark(of:file) != nil }
+    static func mark(of file: URL) -> String? {
+        let size = getxattr(file.path, autosaveMark, nil, 0, 0, 0)
+        guard size >= 0, size <= 256 else { return nil }
+        var bytes = [UInt8](repeating:0, count:max(size, 1))
+        let read = getxattr(file.path, autosaveMark, &bytes, size, 0, 0)
+        guard read >= 0 else { return nil }
+        return String(decoding:bytes.prefix(read), as:UTF8.self)
+    }
+    static func mark(_ file: URL, as handle: String) {
+        let bytes = Array(handle.utf8)
+        setxattr(file.path, autosaveMark, bytes, bytes.count, 0, 0)
+    }
     var smokeStep = 0
     var watcher: DocumentWatcher?
     init(file: URL, options: Options) throws {
         self.file = file
         self.options = options
-        autosave = Self.marked(file)
+        handle = Self.mark(of:file)
+        autosave = handle != nil
         markdown = try String(contentsOf:file, encoding:.utf8)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(LocalImageHandler(), forURLScheme:"markman-local")
@@ -180,7 +196,8 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     }
     /// Tells whoever handed the file over that it is no longer open here.
     func announceClosed() {
-        DistributedNotificationCenter.default().postNotificationName(Self.closedNote, object:file.path, userInfo:nil, deliverImmediately:true)
+        guard autosave, let handle else { return }
+        DistributedNotificationCenter.default().postNotificationName(Self.closedNote, object:handle, userInfo:nil, deliverImmediately:true)
     }
     func reload() {
         guard !dirty else { askToDiscard(); return }
@@ -199,7 +216,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
                 // A link is written through, not replaced by a file.
                 try text.write(to:self.file.resolvingSymlinksInPath(), atomically:true, encoding:.utf8)
                 // (the write put a new file in the old one's place: its mark goes with it)
-                if self.autosave { setxattr(self.file.path, Self.autosaveMark, "1", 1, 0, 0) }
+                if self.autosave, let handle = self.handle { Self.mark(self.file, as:handle) }
                 self.markdown = text
                 self.watcher?.wrote(text)
                 self.setDirty(false)
