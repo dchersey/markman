@@ -9,6 +9,8 @@ await build({
   entryPoints: [new URL("./src/index.js", import.meta.url).pathname],
   bundle: true, format: "iife", globalName: "MarkdownEditor", target: "es2022",
   minify: true, legalComments: "none",
+  // also reachable when this file is itself bundled into another program's script
+  footer: { js: "globalThis.MarkdownEditor = MarkdownEditor;" },
   alias: { marked: new URL("./src/marked-global.js", import.meta.url).pathname },
   banner: { js: "// SPDX-License-Identifier: GPL-3.0-only\n// Markman's Markdown editor (editor/ in the Markman repository), bundled with marked and ProseMirror (MIT). See THIRD_PARTY_NOTICES.md." },
   outfile: new URL("editor.js", out).pathname,
