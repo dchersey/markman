@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Exercise the real GTK/WebKit frontend, including saves and navigation."""
+"""Exercise the real GTK/WebKit frontend: reading (the first windows are opened
+read-only), then editing."""
 import importlib.util
 import json
 import os
@@ -33,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
     helper.write_text('#!/bin/sh\nprintf %s "$1" > "$(dirname "$0")/../opened.txt"\n')
     helper.chmod(0o755)
     os.environ["PATH"] = str(helper.parent) + os.pathsep + os.environ["PATH"]
-    app = markman.application(markman.options([str(document)]))
+    app = markman.application(markman.options(["--read-only", str(document)]))
     state = {"failed": False, "step": 0, "window": None}
 
     def fail(error):
@@ -286,6 +287,128 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
     def cancelled(value):
         assert value["labels"] == 0, value
         print("PASS link labels: copy, open (Markdown, other file, missing), cancel", flush=True)
+        check_editing()
+
+    # Editing, as the macOS app checks it (Sources/Markman/ReloadCheck.swift).
+    before = "# Title\n\n*   odd   bullet\n*   second\n\nA paragraph to edit.\n\n| a|b |\n|-|-|\n|1|2|\n\n__kept__ as written\n"
+    edited = directory / "edit check.md"
+    INSERT = """(() => { const view = window.markman.editor.view; let at = null;
+        view.state.doc.descendants((node, pos) => { if (at === null && node.isText && node.text.includes(%s)) at = pos + node.text.length; });
+        view.dispatch(view.state.tr.insertText(%s, at)); return true; })()"""
+
+    def insert(after, text, then, delay=400):
+        evaluate(INSERT % (json.dumps(after), json.dumps(text)), lambda _: later(then, delay))
+
+    def answer(name):
+        dialog = state["window"].question
+        assert dialog is not None, "no question is up"
+        labels = [dialog.get_widget_for_response(index).get_label() for index in range(3) if dialog.get_widget_for_response(index)]
+        dialog.response(labels.index(name))
+
+    def check_editing():
+        edited.write_bytes(before.encode())
+        edited.chmod(0o640)
+        state["window"] = app.open_path(edited, editable=True)
+        later(lambda: evaluate("""(() => { const view = window.markman.editor.view, doc = view.state.doc, Selection = view.state.selection.constructor;
+            view.dispatch(view.state.tr.setSelection(Selection.between(doc.resolve(0), doc.resolve(doc.content.size))));
+            const data = new DataTransfer();
+            const event = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
+            view.dom.dispatchEvent(event);
+            return {title: document.querySelector('h1')?.textContent, editable: document.querySelector('.ProseMirror')?.isContentEditable,
+                    markdown: window.markman.markdown(), copied: data.getData("text/plain"), taken: event.defaultPrevented,
+                    rich: [...data.types].includes("text/html"), rows: document.querySelectorAll('tbody tr').length}; })()""", opened), 1500)
+
+    def opened(value):
+        assert value["title"] == "Title" and value["editable"] is True and value["rows"] >= 1, value
+        assert value["markdown"] == before, "an unedited document is not written back as it was read"
+        assert value["copied"] == before.strip("\n") and value["taken"] and not value["rich"], value
+        assert not state["window"].dirty and state["window"].get_title() == "edit check.md"
+        insert("to edit.", " Edited", marked_dirty)
+
+    def marked_dirty():
+        window = state["window"]
+        assert window.dirty and window.get_title() == "• edit check.md", window.get_title()
+        evaluate("window.markman.renders", lambda renders: (state.update(renders=renders), window.save(saved_edit)))
+
+    def saved_edit(written):
+        window = state["window"]
+        assert written
+        assert edited.read_bytes().decode() == before.replace("to edit.", "to edit. Edited"), edited.read_text()
+        assert (edited.stat().st_mode & 0o777) == 0o640, "the file's permissions changed"
+        assert not list(directory.glob(".edit check.md.*")), "a temporary file was left behind"
+        later(lambda: evaluate("window.markman.renders", own_save), 1800)
+
+    def own_save(renders):
+        window = state["window"]
+        assert not window.dirty and window.get_title() == "edit check.md"
+        assert renders == state["renders"], "the save was taken for a change from outside"
+        edited.write_text(before.replace("# Title", "# Outside"))
+        later(lambda: evaluate("document.querySelector('h1')?.textContent", outside))
+
+    def outside(value):
+        assert value == "Outside", value
+        # Changed outside with unsaved changes here: asked, and both answers work.
+        insert("to edit.", " Mine", lambda: (edited.write_text(before.replace("# Title", "# Theirs")), later(keep_mine, 1200)))
+
+    def keep_mine():
+        window = state["window"]
+        answer("Keep Mine")
+        assert window.dirty and window.question is None
+        evaluate("document.querySelector('h1')?.textContent", lambda value: (
+            check(value == "Outside", value), edited.write_text(before.replace("# Title", "# Again")), later(take_theirs, 1200)))
+
+    def check(condition, value):
+        assert condition, value
+
+    def take_theirs():
+        answer("Reload")
+        later(lambda: evaluate("[document.querySelector('h1')?.textContent, window.markman.markdown()]", reloaded), 400)
+
+    def reloaded(value):
+        window = state["window"]
+        assert value[0] == "Again" and " Mine" not in value[1] and not window.dirty, value
+        # A format command from the menu, and a link the editor hands over.
+        evaluate("""(() => { const view = window.markman.editor.view, Selection = view.state.selection.constructor; let at = null;
+            view.state.doc.descendants((node, pos) => { if (at === null && node.isText && node.text.includes("paragraph")) at = pos + node.text.indexOf("paragraph"); });
+            view.dispatch(view.state.tr.setSelection(Selection.between(view.state.doc.resolve(at), view.state.doc.resolve(at + 9)))); return true; })()""",
+            lambda _: (Gio.ActionGroup.activate_action(window, "format", GLib.Variant("s", "bold")), later(formatted, 400)))
+
+    def formatted():
+        evaluate("window.markman.markdown()", lambda text: (
+            check("A **paragraph** to edit." in text, text), state.update(windows=len(app.get_windows())),
+            evaluate("window.webkit.messageHandlers.markman.postMessage({open: new URL('other%20file.md', document.baseURI).href}); true",
+                     lambda _: later(link_followed, 800))))
+
+    def link_followed():
+        window = state["window"]
+        assert len(app.get_windows()) == state["windows"] + 1
+        # Closing with unsaved changes asks: Cancel keeps the window, Save writes and closes.
+        assert window.dirty
+        window.close()
+        answer("Cancel")
+        assert window in app.get_windows() and not window.closed and window.dirty
+        window.close()
+        answer("Save")
+        later(closed_saved, 800)
+
+    def closed_saved():
+        window = state["window"]
+        assert window.closed and window not in app.get_windows()
+        assert edited.read_text() == before.replace("# Title", "# Again").replace("A paragraph", "A **paragraph**"), edited.read_text()
+        # Don't Save closes and leaves the file alone; line endings are the file's own.
+        crlf = "# Windows\r\n\r\nLine one\r\n"
+        edited.write_bytes(crlf.encode())
+        state["window"] = app.open_path(edited, editable=True)
+        later(lambda: evaluate("window.markman.markdown()", lambda text: (state.update(crlf=text == crlf), insert("Line one", " more", discard))), 1500)
+
+    def discard():
+        window = state["window"]
+        assert window.dirty
+        window.close()
+        answer("Don’t Save")
+        assert window.closed and edited.read_bytes() == b"# Windows\r\n\r\nLine one\r\n"
+        print("PASS editing: byte-exact save, unsaved mark, outside changes, format command, links, close prompts"
+              + ("" if state["crlf"] else " (CRLF is not kept: the editor writes LF)"), flush=True)
         for window in app.get_windows():
             window.close()
         app.quit()
@@ -295,6 +418,6 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         later(configure)
 
     app.connect_after("activate", started)
-    GLib.timeout_add_seconds(45, lambda: (fail("timed out"), False)[1])
+    GLib.timeout_add_seconds(90, lambda: (fail("timed out"), False)[1])
     app.run([sys.argv[0]])
     sys.exit(1 if state["failed"] else 0)

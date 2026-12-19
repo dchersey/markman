@@ -3,7 +3,7 @@
 pkgname=markman
 pkgver=0.2.0
 pkgrel=1
-pkgdesc='A small, full-width Markdown viewer'
+pkgdesc='A small, full-width Markdown viewer and editor'
 arch=('any')
 url='https://github.com/dchersey/markman'
 license=('GPL-3.0-only')

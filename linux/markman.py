@@ -1,24 +1,73 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""GTK4 shell for Markman's shared Markdown renderer."""
+"""GTK4 shell for Markman's shared Markdown renderer and editor."""
 import argparse
 import json
 import mimetypes
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 RESOURCES = ROOT / "Sources/Markman/Resources"
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkd"}
+# The editor's commands (editor/src/index.js, COMMANDS) as the menu offers them. The
+# keys are the editor's own: it reads them from the page, so none is bound here.
+FORMAT = (
+    (("Next line style", "kind-next", "Ctrl+]"), ("Previous line style", "kind-previous", "Ctrl+[")),
+    (("Heading, or larger heading", "heading-more", "Ctrl+="), ("Smaller heading, or text", "heading-less", "Ctrl+-")),
+    (("Bold", "bold", "Ctrl+B"), ("Italic", "italic", "Ctrl+I"), ("Code", "code", "Ctrl+E"),
+     ("Strikethrough", "strike", "Ctrl+Shift+X"), ("Link…", "link", "Ctrl+K")),
+    (("Indent", "indent", "Tab"), ("Outdent", "outdent", "Shift+Tab")),
+    (("Add table row below", "row-below", "Ctrl+Enter"), ("Add table column to the right", "column-right", "Ctrl+Shift+Enter")),
+)
+
+
+def read_text(path):
+    """The file as it is written: line endings are the document's, not Python's."""
+    with open(path, encoding="utf-8", newline="") as file:
+        return file.read()
+
+
+def write_text(path, text):
+    """Puts `text` in the file's place in one step. A link is written through, not
+    replaced by a file, and the file keeps its permissions."""
+    target = Path(os.path.realpath(path))
+    handle, name = tempfile.mkstemp(prefix="." + target.name + ".", dir=target.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(text.encode("utf-8"))
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            shutil.copymode(target, name)
+        except OSError:
+            os.chmod(name, 0o666 & ~read_umask())
+        os.replace(name, target)
+    except BaseException:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+        raise
+
+
+def read_umask():
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def options(argv=None):
-    parser = argparse.ArgumentParser(prog="markman", description="Markman: a full-width Markdown viewer")
+    parser = argparse.ArgumentParser(prog="markman", description="Markman: a full-width Markdown viewer and editor",
+        epilog="Ctrl+S saves. The menu lists the editing keys.")
     parser.add_argument("--theme", choices=("system", "light", "dark"), default="system")
     parser.add_argument("--css", type=Path, help="additional stylesheet")
+    parser.add_argument("--read-only", action="store_true", help="show the document without editing it")
     parser.add_argument("--validate-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("files", nargs="*", type=Path)
     args = parser.parse_args(argv)
@@ -26,7 +75,7 @@ def options(argv=None):
         args.css = args.css.expanduser().read_text(encoding="utf-8") if args.css else ""
         args.files = [path.expanduser().absolute() for path in args.files]
         for path in args.files:
-            path.read_text(encoding="utf-8")
+            read_text(path)
     except (OSError, UnicodeError) as error:
         parser.error(str(error))
     return args
@@ -47,12 +96,16 @@ def load_gtk():
 def application(args):
     """Create types after dependency checks, allowing --help without GTK."""
     class Document(Gtk.ApplicationWindow):
-        def __init__(self, app, path):
+        def __init__(self, app, path, editable=None):
             self.path = path
-            self.markdown = path.read_text(encoding="utf-8")
+            self.markdown = read_text(path)
             self.signature = self.file_signature()
             self.ready = False
             self.closed = False
+            self.editable = not args.read_only if editable is None else editable
+            self.dirty = False      # the page has changes that are not in the file
+            self.question = None    # the dialog that is up, if one is
+            self.discard = False    # close without asking: the answer was given
             self.labels = None      # label -> link while link labels are up
             super().__init__(application=app, title=path.name, default_width=1160, default_height=800)
             self.set_size_request(360, 280)
@@ -62,6 +115,17 @@ def application(args):
             open_button.connect("clicked", lambda *_: app.pick_files(self))
             header.pack_start(open_button)
             menu = Gio.Menu()
+            if self.editable:
+                menu.append("Save", "win.save")
+                formats = Gio.Menu()
+                for group in FORMAT:
+                    section = Gio.Menu()
+                    for title, command, key in group:
+                        item = Gio.MenuItem.new(f"{title}  ({key})", None)
+                        item.set_action_and_target_value("win.format", GLib.Variant("s", command))
+                        section.append_item(item)
+                    formats.append_section(None, section)
+                menu.append_submenu("Format", formats)
             for title, action in (("Copy path", "win.copy-path"), ("Open a link", "win.link-open"),
                                   ("Copy a link", "win.link-copy"), ("Reload", "win.reload"), ("Zoom in", "win.zoom-in"),
                                   ("Zoom out", "win.zoom-out"), ("Reset zoom", "win.zoom-reset")):
@@ -73,7 +137,12 @@ def application(args):
             header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
             self.set_titlebar(header)
             manager = WebKit.UserContentManager()
-            for name in ("marked.js", "purify.js", "viewer.js"):
+            # What the page tells the window: whether it has unsaved changes, and
+            # which link was clicked (the editor opens no link by itself).
+            manager.register_script_message_handler("markman", None)
+            manager.connect("script-message-received::markman", self.told)
+            # Without editor.js the page shows the document as HTML (viewer.js).
+            for name in ("marked.js", "purify.js") + (("editor.js",) if self.editable else ()) + ("viewer.js",):
                 manager.add_script(WebKit.UserScript.new(
                     (RESOURCES / name).read_text(encoding="utf-8"),
                     WebKit.UserContentInjectedFrames.TOP_FRAME,
@@ -97,7 +166,8 @@ def application(args):
                 "copy-path": lambda *_: self.copy_path(),
                 "link-open": lambda *_: self.label_links("open"),
                 "link-copy": lambda *_: self.label_links("copy"),
-                "reload": lambda *_: self.reload(force=True),
+                "reload": lambda *_: self.reload_asked(),
+                "save": lambda *_: self.save(),
                 "close": lambda *_: self.close(),
                 "zoom-in": lambda *_: self.zoom(1.1),
                 "zoom-out": lambda *_: self.zoom(1 / 1.1),
@@ -106,7 +176,13 @@ def application(args):
                 action = Gio.SimpleAction.new(name, None)
                 action.connect("activate", callback)
                 self.add_action(action)
-            css = (RESOURCES / "viewer.css").read_text(encoding="utf-8") + "\n" + args.css
+            self.lookup_action("save").set_enabled(self.editable)
+            action = Gio.SimpleAction.new("format", GLib.VariantType.new("s"))
+            action.connect("activate", lambda _, name: self.run(name.get_string()))
+            action.set_enabled(self.editable)
+            self.add_action(action)
+            css = ((RESOURCES / "editor.css").read_text(encoding="utf-8") + "\n" if self.editable else "")
+            css += (RESOURCES / "viewer.css").read_text(encoding="utf-8") + "\n" + args.css
             # A user stylesheet avoids parsing custom CSS as HTML.
             manager.add_style_sheet(WebKit.UserStyleSheet.new(css,
                 WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserStyleLevel.USER, None, None))
@@ -119,7 +195,7 @@ def application(args):
                 'script-src \'none\'; base-uri \'none\'; form-action \'none\'">'
                 '</head><body><main id="content"></main></body></html>', self.base_uri)
             self.timer = GLib.timeout_add(750, self.reload)
-            self.connect("close-request", self.cleanup)
+            self.connect("close-request", self.closing)
 
         def file_signature(self):
             stat = self.path.stat()
@@ -157,10 +233,14 @@ def application(args):
             try:
                 signature = self.file_signature()
                 if force or signature != self.signature:
-                    text = self.path.read_text(encoding="utf-8")
+                    text = read_text(self.path)
                     self.signature = signature
-                    if text != self.markdown or force:
+                    if self.dirty and not force:
+                        if text != self.markdown:
+                            self.changed_outside(text)
+                    elif text != self.markdown or force:
                         self.markdown = text
+                        self.set_dirty(False)
                         if self.ready:
                             self.render()
             except (OSError, UnicodeError) as error:
@@ -168,6 +248,102 @@ def application(args):
                 if force:
                     self.error(error)
             return GLib.SOURCE_CONTINUE
+
+        # --- Editing ---------------------------------------------------------------
+
+        def told(self, _manager, value):
+            try:
+                message = json.loads(value.to_json(0))
+            except (TypeError, ValueError):
+                return
+            if not isinstance(message, dict):
+                return
+            if isinstance(message.get("dirty"), bool):
+                self.set_dirty(message["dirty"])
+            if isinstance(message.get("open"), str):
+                self.follow(message["open"])
+
+        def set_dirty(self, value):
+            self.dirty = value
+            self.set_title(("• " if value else "") + self.path.name)
+
+        def run(self, command):
+            if self.ready and self.editable:
+                self.evaluate("window.markman.run(" + json.dumps(command) + "), true")
+
+        def save(self, then=None):
+            """Writes the document as it stands to its file. `then` hears whether it was written."""
+            if not (self.ready and self.editable):
+                return
+            def read_back(value):
+                try:
+                    if not value.is_string():
+                        raise OSError("The document could not be read back from the page")
+                    text = value.to_string()
+                    write_text(self.path, text)
+                    # Markman wrote this itself: it is not a change from outside.
+                    self.markdown, self.signature = text, self.file_signature()
+                except OSError as error:
+                    self.error(error)
+                    if then:
+                        then(False)
+                    return
+                self.set_dirty(False)
+                self.evaluate("window.markman.saved(), true")
+                if then:
+                    then(True)
+            self.evaluate("window.markman.markdown()", read_back)
+
+        def ask(self, text, detail, buttons, answered):
+            """One question at a time, over this window. `answered` hears the button's
+            name; a dialog closed any other way answers with the last one."""
+            if self.question or self.closed:
+                return False
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                buttons=Gtk.ButtonsType.NONE, text=text, secondary_text=detail)
+            for index, name in enumerate(buttons):
+                dialog.add_button(name, index)
+            dialog.set_default_response(0)
+            def response(widget, index):
+                self.question = None
+                widget.destroy()
+                answered(buttons[index] if 0 <= index < len(buttons) else buttons[-1])
+            dialog.connect("response", response)
+            self.question = dialog
+            dialog.present()
+            return True
+
+        def reload_asked(self):
+            if not self.dirty:
+                self.reload(force=True)
+                return
+            self.ask(f"Reload “{self.path.name}” from disk?", "The changes you have not saved will be lost.",
+                     ("Reload", "Cancel"), lambda answer: answer == "Reload" and self.reload(force=True))
+
+        def changed_outside(self, text):
+            """The file changed on disk while there are unsaved changes here."""
+            def answered(answer):
+                if answer == "Reload":
+                    self.markdown = text
+                    self.set_dirty(False)
+                    if self.ready:
+                        self.render()
+            self.ask(f"“{self.path.name}” was changed by another program.",
+                     "You have changes here that are not saved. Reloading loses them; keeping yours means "
+                     "your next save replaces the other program’s.", ("Keep Mine", "Reload"), answered)
+
+        def closing(self, *_):
+            if self.dirty and not self.discard:
+                def answered(answer):
+                    if answer == "Save":
+                        self.save(lambda saved: saved and self.close())
+                    elif answer == "Don’t Save":
+                        self.discard = True
+                        self.close()
+                self.ask(f"Do you want to save the changes made to “{self.path.name}”?",
+                         "Your changes will be lost if you don’t save them.", ("Save", "Don’t Save", "Cancel"), answered)
+                return True
+            return self.cleanup()
 
         def copy_path(self):
             # An executable named markman-copy-path on PATH may rewrite the
@@ -310,6 +486,12 @@ def application(args):
                     decision.ignore()
                 return True
             decision.ignore()
+            self.follow(uri)
+            return True
+
+        def follow(self, uri):
+            """Where a link leads: a heading here, another Markdown file in a window
+            of its own, the web in the browser."""
             target = urlsplit(uri)
             base = urlsplit(self.base_uri)
             if target.fragment and (target.scheme, target.netloc, target.path) == (base.scheme, base.netloc, base.path):
@@ -320,7 +502,6 @@ def application(args):
                     self.get_application().open_path(path, self)
             elif target.scheme in ("http", "https", "mailto"):
                 Gio.AppInfo.launch_default_for_uri_async(uri, None, None, self.launched)
-            return True
 
         def launched(self, _, result):
             try:
@@ -354,8 +535,10 @@ def application(args):
             for name, keys in {"app.open": ["<Control>o"], "win.reload": ["<Control>r"],
                 "win.copy-path": ["<Alt><Shift>l", "<Control><Shift>c"],
                 "win.link-open": ["<Control><Shift>o"], "win.link-copy": ["<Control><Shift>u"],
-                "win.close": ["<Control>w"], "win.zoom-in": ["<Control>equal", "<Control>plus"],
-                "win.zoom-out": ["<Control>minus"], "win.zoom-reset": ["<Control>0"]}.items():
+                "win.close": ["<Control>w"], "win.save": ["<Control>s"],
+                # Ctrl+= and Ctrl+- are the editor's (headings), as ⌘= and ⌘- are on the Mac.
+                "win.zoom-in": ["<Control><Alt>equal", "<Control><Alt>plus"],
+                "win.zoom-out": ["<Control><Alt>minus"], "win.zoom-reset": ["<Control>0"]}.items():
                 self.set_accels_for_action(name, keys)
 
         def local_image(self, request):
@@ -378,9 +561,9 @@ def application(args):
             else:
                 self.pick_files(None)
 
-        def open_path(self, path, parent=None):
+        def open_path(self, path, parent=None, editable=None):
             try:
-                window = Document(self, path)
+                window = Document(self, path, editable)
                 window.present()
                 return window
             except (OSError, UnicodeError) as error:

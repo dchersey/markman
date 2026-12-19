@@ -2,7 +2,7 @@
 
 <img src="assets/Markman.png" width="128" alt="Markman: an ivory M wearing a blue baseball cap, beside a blue down arrow">
 
-A small Markdown viewer and editor for macOS, with a Linux prototype that reads. Open a file from your terminal in a native window, with the entire window available for reading, and edit it in place: what you see is the styled document, never its Markdown signs. No print-width column or account.
+A small Markdown viewer and editor for macOS, with a Linux prototype. Open a file from your terminal in a native window, with the entire window available for reading, and edit it in place: what you see is the styled document, never its Markdown signs. No print-width column or account.
 
 ## Linux prototype (Arch / Omarchy)
 
@@ -38,8 +38,9 @@ email links open in the system's default application. Files reload after saves,
 including atomic replacement and deletion/recreation, preserving scroll, zoom
 and appearance. Missing or temporarily unreadable files keep their last preview.
 
-Use **Ctrl+O** to open, **Ctrl+R** to reload, **Ctrl+W** to close,
-**Ctrl++ / Ctrl+-** to zoom and **Ctrl+0** to reset. Arrow keys, Page Up/Down,
+Use **Ctrl+O** to open, **Ctrl+S** to save, **Ctrl+R** to reload, **Ctrl+W** to
+close, **Ctrl+Alt+= / Ctrl+Alt+-** to zoom and **Ctrl+0** to reset. Click into the
+text to edit it (see Editing below). Arrow keys, Page Up/Down,
 Space, Home and End scroll; **Alt+Up / Alt+Down** page, like Option+arrow on a
 Mac. **Ctrl+C** copies the selection as Markdown source (see Reading below).
 **Alt+Shift+L** or **Ctrl+Shift+C** copies the document's path. If an
@@ -160,7 +161,7 @@ The packaged app is `.build/Markman.app`. It can also be opened in Finder or cop
 - **⌥⌘=** zooms in, **⌥⌘-** zooms out, **⌘0** resets zoom.
 - Choose **View → System / Light / Dark** to change appearance. The default follows macOS.
 
-## Editing (macOS)
+## Editing
 
 Click into the text and type. The document stays styled while you edit; the file on disk stays Markdown, and **the parts you do not touch are written back byte for byte** (your bullet characters, table spacing and line wrapping are left alone). Nothing is written until you save with **⌘S**; the window shows the unsaved mark, and closing or quitting asks first. If another program changes the file while you have unsaved changes, Markman asks which to keep.
 
@@ -183,7 +184,7 @@ Click into the text and type. The document stays styled while you edit; the file
 
 Copying from the editor gives Markdown as well: whole blocks with their markers, part of a line with its emphasis and the targets of its links, and nothing but plain text on the clipboard. What you copy and paste back into Markman goes in exactly as it was.
 
-The Linux prototype shows the document without editing it for now, in the same colours.
+On Linux the keys are the same with **Ctrl** for ⌘ and **Alt** for ⌥: **Ctrl+S** saves, **Ctrl+]** changes the line's style, and so on; the window's menu lists them under **Format**. An unsaved document has a **•** before its name in the title. Zoom moved to **Ctrl+Alt+=** and **Ctrl+Alt+-**, since Ctrl+= and Ctrl+- make headings. `markman --read-only file.md` shows a document without editing it. Working copies from other programs (below) are macOS only.
 
 ### Working copies from other programs
 
@@ -226,7 +227,7 @@ You can run the same layout checks on a document containing a table with at leas
 
 ## Scope and dependencies
 
-Search, syntax coloring, Mermaid, and math rendering are not implemented. Editing on Linux is not built yet.
+Search, syntax coloring, Mermaid, and math rendering are not implemented.
 
 Rendering uses bundled [Marked 18.0.13](https://github.com/markedjs/marked) and [DOMPurify 3.2.7](https://github.com/cure53/DOMPurify), and the editor (`editor/`, built into `Sources/Markman/Resources/editor.js`) is built on [ProseMirror](https://prosemirror.net); their licenses are included beside the vendored code. Document HTML is sanitized and document scripts are blocked. There are no runtime CDN or package-manager requests. The app uses native AppKit and WebKit, not Electron.
 

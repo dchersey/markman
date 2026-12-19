@@ -6,7 +6,7 @@ TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 tar -xzf "$1" -C "$TEMP_DIR"
 SOURCE="$TEMP_DIR/Markman-linux"
-for entry in LICENSE THIRD_PARTY_NOTICES.md linux/markman.py vendor/marked-18.0.13/src/marked.ts vendor/DOMPurify-3.2.7/src/purify.ts; do
+for entry in LICENSE THIRD_PARTY_NOTICES.md linux/markman.py vendor/marked-18.0.13/src/marked.ts vendor/DOMPurify-3.2.7/src/purify.ts Sources/Markman/Resources/editor.js Sources/Markman/Resources/editor-LICENSES; do
   [[ -s "$SOURCE/$entry" ]]
 done
 # Exercise the installer and launcher outside a source checkout, with spaces.

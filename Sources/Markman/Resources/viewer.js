@@ -2,8 +2,8 @@
 //
 // Markman's page. The native shell calls renderMarkdown with the file's text.
 //
-// Where the shell has loaded the editor (editor.js, the macOS app) the document
-// is edited in place: see Editing, at the end. Where it has not (Linux) the
+// Where the shell has loaded the editor (editor.js) the document is edited in
+// place: see Editing, at the end. Where it has not (Linux with --read-only) the
 // document is shown as HTML, and the first two parts of this file apply.
 //
 // Shown as HTML, rendering keeps, for every top-level block, the span of the
