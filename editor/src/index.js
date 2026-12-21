@@ -14,8 +14,10 @@ import { parseMarkdown } from "./parse.js";
 import { fragmentMarkdown, serializeDoc } from "./serialize.js";
 import { autolink, typing } from "./typing.js";
 import * as commands from "./commands.js";
+import { corrections, learnFrom, readCorrections, textBefore, withLearned } from "./correct.js";
 
 export { schema, parseMarkdown, serializeDoc, commands };
+export * as correct from "./correct.js";
 
 // the clipboard type that carries a copied selection back into this editor
 const SLICE = "application/x-markdown-editor-slice";
@@ -104,12 +106,17 @@ function imageView(options) {
 /**
  * The editor, in `element`. Options: `markdown`, `editable`, `breaks` (a line end
  * inside a paragraph is a line break), `spellcheck`, `onChange(editor)`,
- * `onOpenLink(href)`, `imageUrl(src)`, `rawHtml(text, kind)`, and `copy: "markdown"`
- * (the clipboard gets the selection as Markdown and no rich text).
+ * `onOpenLink(href)`, `imageUrl(src)`, `rawHtml(text, kind)`, `copy: "markdown"`
+ * (the clipboard gets the selection as Markdown and no rich text), `corrections` (a
+ * list of typos, corrected as they are typed: see correct.js) and `onLearn(learned)`
+ * (with it, Option+Shift+[ learns the last two words typed as a typo and its
+ * correction, and Option+Shift+] as word endings; it is given the list's new line,
+ * or `{ error }`).
  */
 export function create(element, options = {}) {
   const editor = {};
   let source, saved, linkBox = null;
+  let listed = readCorrections(options.corrections);
   const editable = options.editable !== false;
 
   const open = (href) => {
@@ -148,6 +155,21 @@ export function create(element, options = {}) {
 
   const keys = { "Mod-k": editLink, Enter: commands.enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
   for (const command of Object.values(COMMANDS)) for (const key of command.keys) keys[key] = command.run;
+
+  // The last two words before the caret are a typo and its correction: the pair is
+  // learned, and replaced by the correction.
+  const learn = (ending) => (state, dispatch) => {
+    const { $from, empty } = state.selection;
+    if (!empty || !$from.parent.isTextblock || $from.parent.type.spec.code) return false;
+    const learned = learnFrom(textBefore($from), ending);
+    if (!learned.error) {
+      listed = withLearned(listed, learned);
+      if (dispatch) dispatch(state.tr.insertText(learned.text, $from.pos - learned.length, $from.pos));
+    }
+    if (dispatch) options.onLearn(learned);
+    return true;
+  };
+  if (options.onLearn) Object.assign(keys, { "Alt-Shift-[": learn(false), "Alt-Shift-]": learn(true) });
 
   // Each heading carries the name a link to it uses (#like-this).
   const names = new Plugin({
@@ -254,7 +276,7 @@ export function create(element, options = {}) {
     },
   });
 
-  const plugins = [typing, keymap(keys), keymap(baseKeymap), history(), gapCursor(), tableEditing(), autolink, behaviour, names];
+  const plugins = [typing, corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), tableEditing(), autolink, behaviour, names];
 
   const stateFor = (markdown) => {
     const read = parseMarkdown(markdown || "", { breaks: !!options.breaks });
@@ -288,6 +310,8 @@ export function create(element, options = {}) {
     setMarkdown(markdown) { closeLinkBox(); view.updateState(stateFor(markdown)); },
     /** The selection as Markdown, or null. */
     selectionMarkdown,
+    /** Another list of typos to correct (see correct.js). */
+    setCorrections(text) { listed = readCorrections(text); },
     isDirty: () => view.state.doc !== saved && !view.state.doc.eq(saved),
     markSaved() { saved = view.state.doc; },
     /** Runs a command by its name (see COMMANDS, and "link"). */

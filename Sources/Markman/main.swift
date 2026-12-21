@@ -183,7 +183,9 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         render()
     }
     func render() {
-        web.callAsyncJavaScript("window.renderMarkdown(markdown)", arguments:["markdown":markdown], in:nil, in:.page) { [weak self] result in
+        // The list of typos to correct while typing, if there is one (README, "Autocorrect").
+        let list = (try? String(contentsOf:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/autocorrect/words"), encoding:.utf8)) ?? ""
+        web.callAsyncJavaScript("window.markman.corrections?.(list); window.renderMarkdown(markdown)", arguments:["markdown":markdown, "list":list], in:nil, in:.page) { [weak self] result in
             guard let self else { return }
             if case .failure(let error) = result { self.show(error); if self.options.smokeTest { exit(1) } }
             else if self.options.smokeTest {

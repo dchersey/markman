@@ -19,6 +19,7 @@ const PURIFY_OPTIONS = {
 const pageOptions = window.markmanOptions || {};
 const editing = !!window.MarkdownEditor && pageOptions.editable !== false;
 let editor = null;  // the editor, once the document is in it
+let corrections = '';  // the list of typos to correct while typing, if the shell has one
 
 let source = '';   // the Markdown as marked lexed it (line endings normalised)
 let blocks = [];   // one entry per top-level token that rendered something
@@ -397,7 +398,7 @@ const editMarkdown = (markdown) => {
   const y = window.scrollY;
   if (editor) editor.setMarkdown(markdown);
   else editor = MarkdownEditor.create(document.getElementById('content'), {
-    markdown, rawHtml, editable: true, copy: 'markdown',
+    markdown, rawHtml, editable: true, copy: 'markdown', corrections,
     onChange: changed,
     onOpenLink: (href) => tell({ open: new URL(href, document.baseURI).href }),
   });
@@ -417,4 +418,5 @@ window.markman = {
   markdown: () => editor.getMarkdown(),
   saved() { editor.markSaved(); changed(); },
   run: (name) => editor.run(name),
+  corrections(text) { corrections = text || ''; if (editor) editor.setCorrections(corrections); },
 };

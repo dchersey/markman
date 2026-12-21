@@ -186,6 +186,23 @@ Copying from the editor gives Markdown as well: whole blocks with their markers,
 
 The Linux prototype shows the document without editing it for now, in the same colours.
 
+### Autocorrect
+
+If `~/.config/autocorrect/words` exists, the typos listed in it are corrected as you type. A line of the file is one correction:
+
+```
+teh the               the last word is the correction, so a typo may hold spaces
+th e the
+dont -> do not        with an arrow, when the correction has spaces
+BUt But               a typo written with a capital is matched exactly
+-tino -tion           with hyphens: the ENDING of a word ("informatino")
+# a comment
+```
+
+Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
+
+The editor itself (`editor/`, for programs that embed it) takes the list as its `corrections` option, and with an `onLearn` function learns from what was typed: **⌥⇧[** takes the last two words as a typo and its correction, **⌥⇧]** as two word endings, replaces them in the text and hands the list's new line to the function.
+
 ### Working copies from other programs
 
 A program that hands Markman a file to edit on its behalf (a notes app opening one note, say) can say so, and hear when you are done:
