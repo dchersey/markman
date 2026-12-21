@@ -83,19 +83,20 @@ test("numbering past nine keeps what an item holds inside it", () => {
   assert.equal(new Doc(out).state.doc.firstChild.lastChild.childCount, 2);
 });
 
-test("the kind of a line goes round: text, bullet, to-do, quote, code, text", () => {
+test("the kind of a line goes round: text, bullet, number, to-do, quote, code, text", () => {
   const doc = new Doc("line\n").at("line");
   const seen = [];
-  for (let i = 0; i < 5; i++) seen.push(doc.run(c.cycleKind(1)).markdown);
-  assert.deepEqual(seen, ["- line\n", "- [ ] line\n", "> line\n", "```\nline\n```\n", "line\n"]);
+  for (let i = 0; i < 6; i++) seen.push(doc.run(c.cycleKind(1)).markdown);
+  assert.deepEqual(seen, ["- line\n", "1. line\n", "- [ ] line\n", "> line\n", "```\nline\n```\n", "line\n"]);
   const back = [];
-  for (let i = 0; i < 5; i++) back.push(doc.run(c.cycleKind(-1)).markdown);
-  assert.deepEqual(back, ["```\nline\n```\n", "> line\n", "- [ ] line\n", "- line\n", "line\n"]);
+  for (let i = 0; i < 6; i++) back.push(doc.run(c.cycleKind(-1)).markdown);
+  assert.deepEqual(back, ["```\nline\n```\n", "> line\n", "- [ ] line\n", "1. line\n", "- line\n", "line\n"]);
 });
 
 test("a selection of lines changes kind together, and becomes one code block", () => {
   const doc = new Doc("one\n\ntwo\n\nthree\n").at("one", "two");
   assert.equal(doc.run(c.cycleKind(1)).markdown, "- one\n- two\n\nthree\n");
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "1. one\n2. two\n\nthree\n");
   assert.equal(doc.run(c.cycleKind(1)).markdown, "- [ ] one\n- [ ] two\n\nthree\n");
   doc.run(c.cycleKind(1));
   assert.equal(doc.run(c.cycleKind(1)).markdown, "```\none\ntwo\n```\n\nthree\n");
@@ -103,7 +104,34 @@ test("a selection of lines changes kind together, and becomes one code block", (
 });
 
 test("a bullet in a star list stays a star bullet when it becomes a to-do", () => {
-  assert.equal(new Doc("* a\n* b\n").at("b").run(c.cycleKind(1)).markdown, "* a\n* [ ] b\n");
+  assert.equal(new Doc("* a\n* b\n").at("b").run(c.toggleKind("todo")).markdown, "* a\n* [ ] b\n");
+});
+
+test("bullets or numbers are the whole list's; a to-do's box is the line's", () => {
+  const doc = new Doc("* a\n* b\n* c\n").at("b");
+  assert.equal(doc.run(c.toggleKind("number")).markdown, "1. a\n2. b\n3. c\n");
+  // a to-do in it: the box on that line only, and for the list the file's own bullets
+  assert.equal(doc.run(c.toggleKind("todo")).markdown, "* a\n* [ ] b\n* c\n");
+  // numbered again, the box is gone
+  assert.equal(doc.run(c.toggleKind("number")).markdown, "1. a\n2. b\n3. c\n");
+  // only the list the caret is in
+  const two = new Doc("- outer\n  - inner\n  - more\n").at("inner").run(c.toggleKind("number"));
+  assert.equal(two.markdown, "- outer\n  1. inner\n  2. more\n");
+});
+
+test("each kind of list has a key that makes it, and makes it text again", () => {
+  for (const [kind, written] of [["bullet", "- line\n"], ["number", "1. line\n"], ["todo", "- [ ] line\n"]]) {
+    const doc = new Doc("line\n").at("line");
+    assert.equal(doc.run(c.toggleKind(kind)).markdown, written);
+    assert.equal(doc.run(c.toggleKind(kind)).markdown, "line\n");
+  }
+  // from a heading, a quote or code, straight to the list
+  assert.equal(new Doc("## Head\n").at("Head").run(c.toggleKind("number")).markdown, "1. Head\n");
+  assert.equal(new Doc("> said\n").at("said").run(c.toggleKind("bullet")).markdown, "- said\n");
+  // one undo takes back the whole change
+  const doc = new Doc("1. a\n2. b\n").at("b").run(c.toggleKind("todo"));
+  assert.equal(doc.markdown, "- a\n- [ ] b\n");
+  assert.equal(doc.run(undo).markdown, "1. a\n2. b\n");
 });
 
 test("text becomes a heading at the level of the one above, and grows and shrinks", () => {

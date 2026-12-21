@@ -28,9 +28,9 @@ export function sequence(...commands) {
   };
 }
 
-// ── the kind of a line: text → bullet → to-do → quote → code block → text ─────────
+// ── the kind of a line: text → bullet → number → to-do → quote → code block → text ─
 
-export const KINDS = ["text", "bullet", "todo", "quote", "code"];
+export const KINDS = ["text", "bullet", "number", "todo", "quote", "code"];
 
 function itemAround($pos) {
   for (let depth = $pos.depth; depth > 0; depth--) {
@@ -43,7 +43,10 @@ export function kindAt($pos) {
   if ($pos.parent.type === n.code_block) return "code";
   for (let depth = $pos.depth; depth > 0; depth--) {
     const node = $pos.node(depth);
-    if (node.type === n.list_item) return node.attrs.task ? "todo" : "bullet";
+    if (node.type === n.list_item) {
+      if (node.attrs.task) return "todo";
+      return $pos.node(depth - 1).type === n.ordered_list ? "number" : "bullet";
+    }
     if (node.type === n.blockquote) return "quote";
   }
   return "text";
@@ -63,6 +66,30 @@ export function setTask(task) {
     if (dispatch) {
       const tr = state.tr;
       seen.forEach((node, pos) => tr.setNodeMarkup(pos, null, { ...node.attrs, task }));
+      dispatch(tr);
+    }
+    return true;
+  };
+}
+
+/**
+ * Makes every list the selection is in a bulleted or a numbered one. Bullets or
+ * numbers are the list's, not a line's: all of its items change with it.
+ */
+export function setList(type) {
+  return (state, dispatch) => {
+    const { from, to } = state.selection, seen = new Map();
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (!node.isTextblock) return true;
+      const $in = state.doc.resolve(pos + 1), item = itemAround($in);
+      if (item) seen.set($in.before(item.depth - 1), $in.node(item.depth - 1));
+      return false;
+    });
+    const others = [...seen].filter(([, list]) => list.type !== type);
+    if (!others.length) return false;
+    if (dispatch) {
+      const tr = state.tr;
+      for (const [pos, list] of others) tr.setNodeMarkup(pos, type, { tight: list.attrs.tight });
       dispatch(tr);
     }
     return true;
@@ -122,14 +149,18 @@ const plainBlock = (state, dispatch) => {
   return $from.parent.type === n.heading ? setBlockType(n.paragraph)(state, dispatch) : false;
 };
 
+const LISTS = { bullet: n.bullet_list, number: n.ordered_list, todo: n.bullet_list };
+
 function toKind(from, to) {
   if (from === to) return () => false;
-  if (from === "bullet" && to === "todo") return setTask("open");
-  if (from === "todo" && to === "bullet") return setTask(null);
-  const leave = { text: [plainBlock], bullet: [outOfList], todo: [outOfList], quote: [lift], code: [codeToText] }[from];
+  // between the kinds of list item the lines stay where they are: a to-do gets or
+  // loses its box, and the list its bullets or its numbers
+  if (LISTS[from] && LISTS[to]) return sequence(setTask(to === "todo" ? "open" : null), setList(LISTS[to]));
+  const leave = { text: [plainBlock], bullet: [outOfList], number: [outOfList], todo: [outOfList], quote: [lift], code: [codeToText] }[from];
   const enter = {
     text: [],
     bullet: [wrapInList(n.bullet_list)],
+    number: [wrapInList(n.ordered_list)],
     todo: [wrapInList(n.bullet_list), setTask("open")],
     quote: [wrapIn(n.blockquote)],
     code: [textToCode],
@@ -142,6 +173,15 @@ export function cycleKind(direction) {
     const from = kindAt(state.selection.$from);
     const to = KINDS[(KINDS.indexOf(from) + direction + KINDS.length) % KINDS.length];
     toKind(from, to)(state, dispatch);
+    return true;
+  };
+}
+
+/** The line becomes of this kind; a line that is of it already becomes text. */
+export function toggleKind(kind) {
+  return (state, dispatch) => {
+    const from = kindAt(state.selection.$from);
+    toKind(from, from === kind ? "text" : kind)(state, dispatch);
     return true;
   };
 }
