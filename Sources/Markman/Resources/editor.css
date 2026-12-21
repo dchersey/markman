@@ -38,6 +38,15 @@
 .md-editor .md-task::after { font-size: 0.72em; font-weight: 700; }
 .md-editor li[data-task="done"] > .md-task { background: var(--md-marker, currentColor); }
 .md-editor li[data-task="done"] > .md-task::after { content: "✓"; color: Canvas; }
+/* planned: ready ([!], blue) and being done ([/], green); a host colours them with --md-ready and --md-doing */
+.md-editor li[data-task="ready"] > .md-task {
+  border-color: var(--md-ready, #3b7dd8);
+  background: color-mix(in oklab, var(--md-ready, #3b7dd8) 22%, transparent);
+}
+.md-editor li[data-task="doing"] > .md-task {
+  border-color: var(--md-doing, #2f9e5f);
+  background: linear-gradient(to top right, var(--md-doing, #2f9e5f) 50%, transparent 50%);
+}
 /* put off: for later ([>]) and for some day ([~]); a host colours them with --md-later and --md-someday */
 .md-editor li[data-task="later"] > .md-task { border-color: var(--md-later, var(--md-marker, currentColor)); }
 .md-editor li[data-task="later"] > .md-task::after { content: "›"; color: var(--md-later, var(--md-marker, currentColor)); }

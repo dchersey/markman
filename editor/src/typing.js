@@ -20,8 +20,8 @@ function markRule(pattern, type) {
 }
 
 // `[ ] ` at the start of a line makes it a to-do (in a list it is already in, or a new one).
-const todoRule = new InputRule(/^\[([ xX>~-]?)\]\s$/, (state, match, start, end) => {
-  const task = { "-": "obsolete", ">": "later", "~": "someday" }[match[1]] || (/x/i.test(match[1]) ? "done" : "open");
+const todoRule = new InputRule(/^\[([ xX>~!/-]?)\]\s$/, (state, match, start, end) => {
+  const task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing" }[match[1]] || (/x/i.test(match[1]) ? "done" : "open");
   const tr = state.tr.delete(start, end);
   const $at = tr.doc.resolve(start);
   let depth = $at.depth;

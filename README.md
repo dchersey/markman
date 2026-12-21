@@ -179,6 +179,7 @@ Click into the text and type. The document stays styled while you edit; the file
 - Markdown typed by hand still works: `# `, `- `, `1. `, `[] `, `> `, three backticks, `**bold**`, and a line like `| a | b |` followed by Return makes a table.
 - A web address you type or paste becomes a link. A click on a link opens it; ⌥-click puts the caret in it.
 - Click a to-do box to tick it; ⌥-click marks it dropped (`[-]`). A to-do put off for later (`[>]`) or for some day (`[~]`) is shown as that and kept as written; a click reopens it.
+- A to-do can be planned: ready (`[!]`) and in progress (`[/]`), each shown in a colour of its own (a tinted box, a half-filled one). ⇧-click plans a to-do a step further (open, ready, in progress, open again); a plain click on either ticks it.
 - HTML, reference definitions and front matter are shown and kept exactly, but are not edited here.
 - Headings, list markers, to-do boxes and links are coloured; a `--css` stylesheet can set `--md-heading-1` … `--md-heading-4`, `--md-marker` and `--md-link`.
 

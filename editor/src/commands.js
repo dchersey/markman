@@ -230,12 +230,21 @@ export const splitItem = (state, dispatch) => {
 export const indent = sinkListItem(n.list_item);
 export const outdent = liftListItem(n.list_item);
 
-/** The to-do box of an item, clicked: open ↔ done, or (with Option) dropped. */
-export function toggleTask(pos, drop) {
+const UNDONE = ["open", "ready", "doing"];
+
+/**
+ * The to-do box of an item, clicked: what is not done yet (open, ready, being done)
+ * is done, and anything else is open again. With Option it is dropped (or open
+ * again); with `plan` it is planned a step further: open → ready → being done → open.
+ */
+export function toggleTask(pos, drop, plan) {
   return (state, dispatch) => {
     const node = state.doc.nodeAt(pos);
     if (!node || node.type !== n.list_item || !node.attrs.task) return false;
-    const task = drop ? (node.attrs.task === "obsolete" ? "open" : "obsolete") : node.attrs.task === "open" ? "done" : "open";
+    const was = node.attrs.task;
+    const task = drop ? (was === "obsolete" ? "open" : "obsolete")
+      : plan ? UNDONE[(UNDONE.indexOf(was) + 1) % UNDONE.length]
+      : UNDONE.includes(was) ? "done" : "open";
     if (dispatch) dispatch(state.tr.setNodeMarkup(pos, null, { ...node.attrs, task }));
     return true;
   };

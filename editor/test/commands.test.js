@@ -294,3 +294,20 @@ test("to-dos put off ([>], [~]) are read, kept as written, and reopened by a cli
   doc.state.doc.descendants((node, pos) => { if (at === null && node.type.name === "list_item" && node.attrs.task === "later") at = pos; });
   assert.equal(doc.run(c.toggleTask(at, false)).markdown, "- [ ] later\n- [~] some day\n- [-] dropped\n- [x] open\n");
 });
+
+test("planned to-dos ([!] ready, [/] in progress) are read and kept; a click ticks them, a plan click moves them on", () => {
+  const text = "- [!] ready\n- [/] in progress\n- [ ] open\n- [x] done\n";
+  const doc = new Doc(text);
+  const tasks = () => { const all = []; doc.state.doc.descendants((node) => { if (node.type.name === "list_item") all.push(node.attrs.task); }); return all; };
+  const at = (task) => { let pos = null; doc.state.doc.descendants((node, p) => { if (pos === null && node.type.name === "list_item" && node.attrs.task === task) pos = p; }); return pos; };
+  assert.deepEqual(tasks(), ["ready", "doing", "open", "done"]);
+  assert.equal(serializeDoc(doc.state.doc, doc.source).text, text);
+  // planned a step further: open → ready → in progress → open
+  assert.equal(doc.run(c.toggleTask(at("open"), false, true)).markdown, "- [!] ready\n- [/] in progress\n- [!] open\n- [x] done\n");
+  assert.equal(doc.run(c.toggleTask(at("doing"), false, true)).markdown, "- [!] ready\n- [ ] in progress\n- [!] open\n- [x] done\n");
+  assert.equal(doc.run(c.toggleTask(at("ready"), false, true)).markdown, "- [/] ready\n- [ ] in progress\n- [!] open\n- [x] done\n");
+  // a plain click on either ticks it; on a done one it is open again
+  assert.equal(doc.run(c.toggleTask(at("doing"), false)).markdown, "- [x] ready\n- [ ] in progress\n- [!] open\n- [x] done\n");
+  assert.equal(doc.run(c.toggleTask(at("ready"), false)).markdown, "- [x] ready\n- [ ] in progress\n- [x] open\n- [x] done\n");
+  assert.deepEqual(tasks(), ["done", "open", "done", "done"]);
+});

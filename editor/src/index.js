@@ -56,7 +56,7 @@ class ItemView {
     this.box.setAttribute("role", "checkbox");
     this.box.addEventListener("mousedown", (event) => {
       event.preventDefault();
-      if (view.editable) commands.toggleTask(getPos(), event.altKey)(view.state, view.dispatch);
+      if (view.editable) commands.toggleTask(getPos(), event.altKey, event.shiftKey)(view.state, view.dispatch);
     });
     this.contentDOM = document.createElement("div");
     this.contentDOM.className = "md-item";
@@ -66,7 +66,7 @@ class ItemView {
   show(node) {
     this.dom.dataset.task = node.attrs.task;
     this.box.setAttribute("aria-checked", node.attrs.task === "done" ? "true" : "false");
-    this.box.title = { open: "Mark done", done: "Mark not done" }[node.attrs.task] || "Reopen";
+    this.box.title = { open: "Mark done", ready: "Ready: mark done", doing: "In progress: mark done", done: "Mark not done" }[node.attrs.task] || "Reopen";
   }
   update(node) {
     if (node.type !== this.node.type || !!node.attrs.task !== !!this.node.attrs.task) return false;
