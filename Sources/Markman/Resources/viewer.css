@@ -25,6 +25,9 @@ tbody tr:nth-child(even) { background:var(--stripe); }
 /* The colours of headings, markers and quotes. In the editor, editor.css gives the same from the same variables. */
 h1 { color:var(--md-heading-1); } h2 { color:var(--md-heading-2); } h3 { color:var(--md-heading-3); } h4,h5,h6 { color:var(--md-heading-4); }
 li::marker { color:var(--md-marker); font-variant-numeric:tabular-nums; }
+/* numbered under numbered: letters, then roman numerals, then numbers again (as in editor.css) */
+ol ol { list-style-type:lower-alpha; } ol ol ol { list-style-type:lower-roman; } ol ol ol ol { list-style-type:decimal; }
+ol ol ol ol ol { list-style-type:lower-alpha; } ol ol ol ol ol ol { list-style-type:lower-roman; }
 blockquote { color:var(--md-quote); border-left:3px solid var(--md-marker); padding:0 1em; margin-left:0; }
 .ProseMirror { caret-color:var(--link); }
 ::selection { background:color-mix(in srgb, var(--link) 28%, transparent); }

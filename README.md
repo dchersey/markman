@@ -167,7 +167,7 @@ Click into the text and type. The document stays styled while you edit; the file
 | Key | Does |
 | --- | --- |
 | **⌘]** / **⌘[** | The line's style, forward / back: text → bullet → number → to-do → quote → code block → text. A selection changes every line in it. |
-| **⌘L** / **⌘N** / **⌘T** | A bulleted list, a numbered list, a to-do; again, and the line is text. Bullets or numbers are the whole list's: every item of it changes. A to-do's box is the line's. |
+| **⌘L** / **⌘N** / **⌘T** | A bulleted list, a numbered list, a to-do; again, and the line is text. Bullets or numbers are the list's: every item at that level changes, and items indented under one are a list of their own, counted from 1. A to-do's box is the line's. A numbered list under a numbered item is shown lettered (a, b, c), the one under that in roman numerals; the file keeps `1.` `2.` `3.`, since Markdown has no lettered list. |
 | **Tab** / **⇧Tab** | Indent / outdent a list item. In a table: next / previous cell (Tab in the last cell adds a row). |
 | **⌘=** / **⌘-** | Text becomes a heading (at the level of the heading above it), then larger / smaller; smaller than the smallest is text again. |
 | **⌘B** / **⌘I** / **⌘E** | Bold / italic / code |

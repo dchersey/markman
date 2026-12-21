@@ -119,6 +119,20 @@ test("bullets or numbers are the whole list's; a to-do's box is the line's", () 
   assert.equal(two.markdown, "- outer\n  1. inner\n  2. more\n");
 });
 
+test("an indented item is in a list of its own: it counts from 1, and changes kind alone", () => {
+  // Tab in a numbered list: the item starts a count under the one above; the rest close up
+  const doc = new Doc("1. a\n2. b\n3. c\n4. d\n").at("b").run(c.tab).at("c").run(c.tab);
+  assert.equal(doc.markdown, "1. a\n   1. b\n   2. c\n2. d\n");
+  // bullets for the indented items only
+  assert.equal(doc.at("b").run(c.toggleKind("bullet")).markdown, "1. a\n   - b\n   - c\n2. d\n");
+  // and numbers again, from 1
+  assert.equal(doc.run(c.toggleKind("number")).markdown, "1. a\n   1. b\n   2. c\n2. d\n");
+  // the outer list changed, the items under it keep theirs
+  assert.equal(doc.at("a").run(c.toggleKind("bullet")).markdown, "- a\n  1. b\n  2. c\n- d\n");
+  // a to-do among the indented ones leaves the outer list alone
+  assert.equal(doc.at("c").run(c.toggleKind("todo")).markdown, "- a\n  - b\n  - [ ] c\n- d\n");
+});
+
 test("each kind of list has a key that makes it, and makes it text again", () => {
   for (const [kind, written] of [["bullet", "- line\n"], ["number", "1. line\n"], ["todo", "- [ ] line\n"]]) {
     const doc = new Doc("line\n").at("line");
