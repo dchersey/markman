@@ -166,7 +166,7 @@ export function create(element, options = {}) {
   };
   const closeLinkBox = () => { if (linkBox) { const box = linkBox; linkBox = null; box.remove(); } };
 
-  const enter = noTable ? chainCommands(commands.lineToCode, commands.splitItem) : commands.enter;
+  const enter = noTable ? chainCommands(commands.lineToCode, commands.underTodo, commands.splitItem) : commands.enter;
   const keys = { "Mod-k": editLink, Enter: enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
   for (const command of Object.values(mine)) for (const key of command.keys) keys[key] = command.run;
 
@@ -244,6 +244,7 @@ export function create(element, options = {}) {
       if (fragmentMarkdown(slice.content, source) !== own.text) return false;
     } catch { return false; }
     event.preventDefault();
+    slice = commands.pastedUnderTodo(slice, view.state);
     view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
     return true;
   };
@@ -275,10 +276,12 @@ export function create(element, options = {}) {
 
   const behaviour = new Plugin({
     props: {
-      transformPasted(slice) {
-        if (!noTodo && !noTable) return slice;
-        const found = {}, content = plain(slice.content, found);
-        return found.table ? Slice.maxOpen(content) : new Slice(content, slice.openStart, slice.openEnd);
+      transformPasted(slice, view) {
+        if (noTodo || noTable) {
+          const found = {}, content = plain(slice.content, found);
+          slice = found.table ? Slice.maxOpen(content) : new Slice(content, slice.openStart, slice.openEnd);
+        }
+        return commands.pastedUnderTodo(slice, view.state);
       },
       // While the document can be edited, a click on a link is ours to act on. When
       // it cannot, the link behaves as any link does and the host decides.

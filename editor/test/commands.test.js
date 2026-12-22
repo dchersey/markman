@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
+import { Slice } from "prosemirror-model";
 import { history, undo } from "prosemirror-history";
 import { chainCommands, splitBlock } from "prosemirror-commands";
 import { tableEditing } from "prosemirror-tables";
@@ -207,11 +208,11 @@ test("the first item of a list that follows another list goes under that list's 
 test("under an item's own line, a line is a line of its own: its kind changes alone", () => {
   // the to-do key on text under a to-do makes a to-do under it, and leaves the one above alone
   const doc = new Doc("- [!] plan\n\n  more about it\n- [ ] other\n").at("about").run(c.toggleKind("todo"));
-  assert.equal(doc.markdown, "- [!] plan\n\n  - [ ] more about it\n\n- [ ] other\n");
+  assert.equal(doc.markdown, "- [!] plan\n  - [ ] more about it\n- [ ] other\n");
   // and text again, still under it
   assert.equal(doc.run(c.toggleKind("todo")).markdown, "- [!] plan\n\n  more about it\n- [ ] other\n");
   // Enter in it starts another paragraph under the item, not another item
-  assert.equal(doc.at("about it").run(chainCommands(c.enter, splitBlock)).type("next").markdown, "- [!] plan\n\n  more about it\n\n  next\n\n- [ ] other\n");
+  assert.equal(doc.at("about it").run(chainCommands(c.enter, splitBlock)).type("next").markdown, "- [!] plan\n\n  more about it\n\n  next\n- [ ] other\n");
 });
 
 test("a line made a list beside a list of its kind joins it", () => {
@@ -233,8 +234,8 @@ test("a to-do in a list with empty lines between its items has its box, not the 
   assert.equal(doc.at("Test").type("s").markdown, "- [!] a\n\n- [ ] Tests\n\n- [x] Done\n\n- With bullet\n");
 });
 
-test("Enter after a to-do starts another, open", () => {
-  assert.equal(new Doc("- [x] done\n").at("done").run(c.enter).type("next").markdown, "- [x] done\n- [ ] next\n");
+test("Enter twice after a to-do starts another, open", () => {
+  assert.equal(new Doc("- [x] done\n").at("done").run(c.enter).run(c.enter).type("next").markdown, "- [x] done\n- [ ] next\n");
 });
 
 test("a to-do box toggles, and can be dropped", () => {
@@ -418,4 +419,77 @@ test("without tables, the lines of one are a paragraph and stay as written", () 
     assert.equal(again.childCount, 3);
     assert.match(again.child(1).textContent, /\| 10 \| 2 \|$/);
   }
+});
+
+// What a paste gives: the Markdown read as the editor reads a clipboard's text.
+function pasted(doc, markdown) {
+  const read = parseMarkdown(markdown).doc, edge = (node) => (node.type.name === "paragraph" ? 1 : 0);
+  const slice = c.pastedUnderTodo(new Slice(read.content, edge(read.firstChild), edge(read.lastChild)), doc.state);
+  doc.state = doc.state.apply(doc.state.tr.replaceSelection(slice));
+  return doc;
+}
+
+test("Enter in a to-do starts a line under it, not another to-do", () => {
+  const doc = new Doc("- [ ] buy milk\n- [ ] call home\n").at("buy milk").run(c.enter).type("from the farm");
+  assert.equal(doc.markdown, "- [ ] buy milk\n\n  from the farm\n- [ ] call home\n");
+  // and so does Enter in that line
+  doc.run(c.enter).type("two litres");
+  assert.equal(doc.markdown, "- [ ] buy milk\n\n  from the farm\n\n  two litres\n- [ ] call home\n");
+  // what is written reads back as it was written
+  assert.equal(new Doc(doc.markdown).at("two litres").type("!").markdown, doc.markdown.replace("litres", "litres!"));
+
+  // in the middle of the line, what follows the caret goes under it
+  assert.equal(new Doc("- [ ] buy milk and eggs\n").at("buy milk").run(c.enter).markdown, "- [ ] buy milk\n\n  and eggs\n");
+  // a to-do that is planned, or done, is no different
+  assert.equal(new Doc("- [!] one card\n").at("one card").run(c.enter).type("detail").markdown, "- [!] one card\n\n  detail\n");
+  // before a list it already has under it
+  assert.equal(new Doc("- [ ] top\n  - sub\n").at("top").run(c.enter).type("between").markdown, "- [ ] top\n\n  between\n  - sub\n");
+});
+
+test("under a to-do, Enter in an empty line makes the next to-do, and Shift-Tab takes a line out", () => {
+  const doc = new Doc("- [x] buy milk\n- [ ] call home\n").at("buy milk").run(c.enter).run(c.enter).type("feed cat");
+  // (the next to-do is an open one, whatever the one before it is)
+  assert.equal(doc.markdown, "- [x] buy milk\n- [ ] feed cat\n- [ ] call home\n");
+  // an empty line between two lines under a to-do: what follows goes with the new one
+  const middle = new Doc("- [ ] a\n\n  one\n\n  two\n").at("one").run(c.enter).run(c.enter);
+  assert.equal(middle.type("b").markdown, "- [ ] a\n\n  one\n- [ ] b\n\n  two\n");
+
+  const out = new Doc("- [ ] buy milk\n- [ ] call home\n").at("buy milk").run(c.enter).type("a note").run(c.outdent);
+  assert.equal(out.markdown, "- [ ] buy milk\n\na note\n\n- [ ] call home\n");
+});
+
+test("Enter in a bullet, a number, or a bullet under a to-do still makes the next item", () => {
+  assert.equal(new Doc("- plain item\n").at("plain item").run(c.enter).type("second").markdown, "- plain item\n- second\n");
+  assert.equal(new Doc("1. one\n").at("one").run(c.enter).type("two").markdown, "1. one\n2. two\n");
+  assert.equal(new Doc("- [ ] top\n  - sub\n").at("sub").run(c.enter).type("sub two").markdown, "- [ ] top\n  - sub\n  - sub two\n");
+});
+
+test("what is pasted in a to-do or under it stays under the to-do", () => {
+  const todos = "- [ ] buy milk\n- [ ] call home\n", at = () => new Doc(todos).at("buy milk");
+  assert.equal(pasted(at(), "- one\n- two\n").markdown, "- [ ] buy milk\n  - one\n  - two\n- [ ] call home\n");
+  assert.equal(pasted(at(), "- [ ] one\n- [ ] two\n").markdown, "- [ ] buy milk\n  - [ ] one\n  - [ ] two\n- [ ] call home\n");
+  assert.equal(pasted(at(), "first\n\nsecond\n").markdown, "- [ ] buy milkfirst\n\n  second\n- [ ] call home\n");
+  assert.equal(pasted(at(), "# Heading\n\ntext\n").markdown, "- [ ] buy milk\n\n  # Heading\n\n  text\n- [ ] call home\n");
+  // in a line under it
+  const under = new Doc("- [ ] buy milk\n\n  more\n- [ ] call home\n").at("more");
+  assert.equal(pasted(under, "- one\n- two\n").markdown, "- [ ] buy milk\n\n  more\n  - one\n  - two\n- [ ] call home\n");
+  // (which reads back as it was written)
+  assert.equal(new Doc(under.markdown).at("call home").type("!").markdown, under.markdown.replace("home", "home!"));
+
+  // Items copied in this editor come open at both ends (with their list, or without
+  // it): they would have carried on the list the to-do is in.
+  const from = new Doc("- one\n- two\n").state.doc;
+  for (const parents of [true, false]) {
+    const copied = from.slice(3, from.content.size - 3, parents), doc = at();
+    doc.state = doc.state.apply(doc.state.tr.replaceSelection(c.pastedUnderTodo(copied, doc.state)));
+    assert.equal(doc.markdown, "- [ ] buy milk\n  - one\n  - two\n- [ ] call home\n");
+  }
+  // words copied out of an item are words for the line
+  const words = from.slice(3, 6, true), line = at();
+  line.state = line.state.apply(line.state.tr.replaceSelection(c.pastedUnderTodo(words, line.state)));
+  assert.equal(line.markdown, "- [ ] buy milkone\n- [ ] call home\n");
+
+  // elsewhere a paste is what it was
+  assert.equal(pasted(new Doc("text before\n").at("before"), "- one\n- two\n").markdown, "text before\n\n- one\n- two\n");
+  assert.equal(pasted(new Doc("- item\n").at("item"), "- one\n- two\n").markdown, "- item\n  - one\n  - two\n");
 });

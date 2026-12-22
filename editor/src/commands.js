@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What the keys do. Each is a ProseMirror command: (state, dispatch) → handled?
-import { Fragment } from "prosemirror-model";
+import { Fragment, Slice } from "prosemirror-model";
 import { Selection, TextSelection } from "prosemirror-state";
-import { chainCommands, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
+import { chainCommands, lift, setBlockType, splitBlock, toggleMark, wrapIn } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { deleteColumn, deleteRow, deleteTable, goToNextCell, isInTable, selectedRect } from "prosemirror-tables";
-import { canJoin } from "prosemirror-transform";
+import { canJoin, canSplit } from "prosemirror-transform";
 import { schema } from "./schema.js";
 
 const n = schema.nodes;
@@ -269,7 +269,51 @@ export const headingLess = (state, dispatch) => {
 
 // ── lists ─────────────────────────────────────────────────────────────────────────
 
-/** Enter in a list item: a new item, a to-do after a to-do. */
+/** Whether the caret is in a to-do's own line or in a paragraph right under it. */
+export function inTodo($pos) {
+  const item = itemAround($pos);
+  return !!item && !!item.node.attrs.task && $pos.depth === item.depth + 1 && $pos.parent.type === n.paragraph;
+}
+
+/**
+ * Enter in a to-do's line, or in a line under it: another line under the to-do, to
+ * say more about it. What is written after a to-do is the to-do's until it is taken
+ * out from under it (Shift-Tab). Enter in a line under it that is still empty makes
+ * that line the next to-do; a to-do with no words yet is left as any empty item is.
+ */
+export const underTodo = (state, dispatch) => {
+  const { $from, $to } = state.selection;
+  if (!inTodo($from) || !$from.sameParent($to)) return false;
+  if ($from.parent.content.size > 0) return splitBlock(state, dispatch);
+  const item = ownItem($from);
+  if (item) return false;
+  const around = itemAround($from), before = $from.before();
+  const next = [{ type: n.list_item, attrs: { ...around.node.attrs, task: "open" } }];
+  if (!canSplit(state.doc, before, 1, next)) return false;
+  if (dispatch) dispatch(state.tr.split(before, 1, next).scrollIntoView());
+  return true;
+};
+
+/**
+ * What is pasted in a to-do's line or under it stays under the to-do: a list (or
+ * anything else that is more than words for the line) is put under it whole, where
+ * it would otherwise carry on the list the to-do is in.
+ */
+export function pastedUnderTodo(slice, state) {
+  if (!inTodo(state.selection.$from) || (slice.openStart === 0 && slice.openEnd === 0)) return slice;
+  // (words for the line: one run of text, however it was wrapped where it was copied)
+  let node = slice.content, depth = 0;
+  while (node.childCount === 1 && !node.firstChild.isTextblock) { node = node.firstChild; depth++; }
+  if (node.childCount === 1 && slice.openStart > depth && slice.openEnd > depth) return slice;
+  const first = slice.content.firstChild;
+  if (first && first.type === n.paragraph) return slice;
+  // (items that came without their list are a list all the same)
+  let bare = slice.content.childCount > 0;
+  slice.content.forEach((child) => { if (child.type !== n.list_item) bare = false; });
+  return new Slice(bare ? Fragment.from(n.bullet_list.create(null, slice.content)) : slice.content, 0, 0);
+}
+
+/** Enter in a list item: a new item. */
 export const splitItem = (state, dispatch) => {
   // (a paragraph under an item's line is split as any paragraph is)
   const item = ownItem(state.selection.$from);
@@ -579,4 +623,4 @@ export function setLink(href) {
 
 export const tab = chainCommands(tableTab(1), codeIndent, indent, () => true);
 export const backTab = chainCommands(tableTab(-1), codeOutdent, outdent, () => true);
-export const enter = chainCommands(lineToCode, lineToTable, tableEnter, splitItem);
+export const enter = chainCommands(lineToCode, lineToTable, tableEnter, underTodo, splitItem);

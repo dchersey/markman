@@ -146,9 +146,13 @@ class Reader {
     if (first[1]) this.counts[first[1]]++;
     if (first[2]) this.counts[first[2]]++;
     const items = token.items.map((item) => this.noTodo ? this.plainItem(item) : this.item(item));
+    // A list is spaced out when its items are written with an empty line between
+    // them. (One whose items only hold more than a line each is not: it is written
+    // back as closely as it was.)
+    const tight = !token.items.slice(0, -1).some((item) => /\n[ \t]*\n$/.test(item.raw));
     return token.ordered
-      ? n.ordered_list.create({ start: token.start === "" ? 1 : +token.start, delim: first[2] || ".", tight: !token.loose }, items)
-      : n.bullet_list.create({ marker: first[1] || "-", tight: !token.loose }, items);
+      ? n.ordered_list.create({ start: token.start === "" ? 1 : +token.start, delim: first[2] || ".", tight }, items)
+      : n.bullet_list.create({ marker: first[1] || "-", tight }, items);
   }
 
   // An item where there are no to-dos: a box written at its start is words.
