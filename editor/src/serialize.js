@@ -202,7 +202,9 @@ class Writer {
       last = child;
     });
     const lines = out.split("\n");
-    return (marker + " " + box + lines[0]).replace(/[ \t]+$/, "") +
+    // (an item with no words yet has no space after its sign; the spaces that end a
+    // line with words are a line break, and stay)
+    return (lines[0] ? marker + " " + box + lines[0] : (marker + " " + box).replace(/[ \t]+$/, "")) +
       lines.slice(1).map((line) => "\n" + (line ? pad + line : "")).join("");
   }
 

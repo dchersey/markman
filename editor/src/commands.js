@@ -143,20 +143,41 @@ const outOfList = (state, dispatch) => {
   return true;
 };
 
-// A code block becomes one paragraph for each of its lines.
+// A code block becomes text that stays together: one paragraph, its lines parted by
+// line breaks. (Where the code has an empty line, another paragraph begins: all of
+// them are selected, so that what is done next is done to all.) The caret stays in
+// its words.
 const codeToText = (state, dispatch) => {
   const { $from } = state.selection;
   if ($from.parent.type !== n.code_block) return false;
   if (dispatch) {
-    const lines = $from.parent.textContent.split("\n");
-    const paragraphs = lines.map((line) => n.paragraph.create(null, line ? schema.text(line) : null));
-    const tr = state.tr.replaceWith($from.before(), $from.after(), paragraphs);
-    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve($from.before() + 1))));
+    const chunks = $from.parent.textContent.replace(/^\n+|\n+$/g, "").split(/\n{2,}/);
+    const paragraphs = chunks.map((chunk) => {
+      const inline = [];
+      chunk.split("\n").forEach((line, i) => {
+        if (i) inline.push(n.hard_break.create());
+        if (line) inline.push(schema.text(line));
+      });
+      return n.paragraph.create(null, inline);
+    });
+    const start = $from.before(), tr = state.tr.replaceWith(start, $from.after(), paragraphs);
+    if (paragraphs.length === 1) {
+      // (a line break is as long as the newline it was; the empty lines around the code are gone)
+      const lead = /^\n*/.exec($from.parent.textContent)[0].length;
+      const at = (pos) => start + 1 + Math.max(0, Math.min(pos - $from.start() - lead, paragraphs[0].content.size));
+      tr.setSelection(TextSelection.create(tr.doc, at(state.selection.anchor), at(state.selection.head)));
+    } else {
+      const end = start + paragraphs.reduce((size, paragraph) => size + paragraph.nodeSize, 0);
+      tr.setSelection(TextSelection.create(tr.doc, start + 1, end - 1));
+    }
+    dispatch(tr);
   }
   return true;
 };
 
-// The paragraphs of the selection become the lines of one code block.
+// The paragraphs of the selection become one code block: a paragraph's lines are
+// lines of it, and an empty line parts one paragraph from the next, as in the file
+// (so that the code, made text again, is those paragraphs). The caret stays in its words.
 const textToCode = (state, dispatch) => {
   const { $from, $to } = state.selection;
   const range = $from.blockRange($to);
@@ -169,9 +190,12 @@ const textToCode = (state, dispatch) => {
   }
   if (!range.parent.canReplaceWith(range.startIndex, range.endIndex, n.code_block)) return false;
   if (dispatch) {
-    const text = lines.join("\n");
+    const text = lines.join("\n\n");
     const tr = state.tr.replaceWith(range.start, range.end, n.code_block.create(null, text ? schema.text(text) : null));
-    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(range.start + 1))));
+    // (one paragraph: every sign of it is where it was, a line break being a newline)
+    const one = range.endIndex - range.startIndex === 1 && state.selection.empty;
+    const at = one ? Math.min(range.start + 1 + $from.parentOffset, range.start + 1 + text.length) : range.start + 1;
+    dispatch(tr.setSelection(one ? TextSelection.create(tr.doc, at) : TextSelection.near(tr.doc.resolve(at))));
   }
   return true;
 };

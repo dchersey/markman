@@ -101,8 +101,54 @@ test("a selection of lines changes kind together, and becomes one code block", (
   assert.equal(doc.run(c.cycleKind(1)).markdown, "1. one\n2. two\n\nthree\n");
   assert.equal(doc.run(c.cycleKind(1)).markdown, "- [ ] one\n- [ ] two\n\nthree\n");
   doc.run(c.cycleKind(1));
-  assert.equal(doc.run(c.cycleKind(1)).markdown, "```\none\ntwo\n```\n\nthree\n");
+  // (in the code an empty line parts them, as in the file: made text again, they are two)
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "```\none\n\ntwo\n```\n\nthree\n");
   assert.equal(doc.run(c.cycleKind(1)).markdown, "one\n\ntwo\n\nthree\n");
+  // and they go on changing together
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "- one\n- two\n\nthree\n");
+});
+
+test("the lines of a paragraph stay together through every kind, both ways round", () => {
+  const caret = (doc) => { const { $from } = doc.state.selection; return $from.parent.textBetween(0, $from.parentOffset, "\n", "\n"); };
+  const doc = new Doc("One two  \nBuckle my shoe\n\nafter\n").at("Buckle");
+  const round = ["- One two  \n  Buckle my shoe\n", "1. One two  \n   Buckle my shoe\n", "- [ ] One two  \n  Buckle my shoe\n", "> One two  \n> Buckle my shoe\n", "```\nOne two\nBuckle my shoe\n```\n", "One two  \nBuckle my shoe\n"];
+  for (const written of round) {
+    assert.equal(doc.run(c.cycleKind(1)).markdown, written + "\nafter\n");
+    // (the caret is where it was in the words)
+    assert.equal(caret(doc), "One two\nBuckle");
+  }
+  for (const written of [...round].reverse().slice(1).concat(round.at(-1))) {
+    assert.equal(doc.run(c.cycleKind(-1)).markdown, written + "\nafter\n");
+    assert.equal(caret(doc), "One two\nBuckle");
+  }
+  // from one kind straight to another
+  for (const [kind, written] of [["bullet", round[0]], ["code", round[4]], ["quote", round[3]], ["code", round[4]], ["bullet", round[0]]]) {
+    assert.equal(doc.run(c.toggleKind(kind)).markdown, written + "\nafter\n");
+  }
+  // where every newline of the file is a line break, they are written as newlines
+  const breaks = new Doc("One two\nBuckle my shoe\n", { breaks: true }).at("Buckle");
+  assert.equal(breaks.run(c.toggleKind("code")).markdown, "```\nOne two\nBuckle my shoe\n```\n");
+  assert.equal(breaks.run(c.toggleKind("quote")).markdown, "> One two\n> Buckle my shoe\n");
+  assert.equal(breaks.run(c.toggleKind("bullet")).markdown, "- One two\n  Buckle my shoe\n");
+});
+
+test("code with an empty line in it is two paragraphs as text, and the same code again", () => {
+  const code = "```\na\nb\n\nc\n```\n\nafter\n";
+  const doc = new Doc(code).at("b").run(c.cycleKind(1));
+  assert.equal(doc.markdown, "a  \nb\n\nc\n\nafter\n");
+  // (both are selected: what is done next is done to both)
+  assert.equal(doc.run(c.cycleKind(1)).markdown, "- a  \n  b\n- c\n\nafter\n");
+  assert.equal(doc.run(c.cycleKind(-1)).run(c.cycleKind(-1)).markdown, code);
+  assert.equal(new Doc(code).at("b").run(c.cycleKind(-1)).run(c.cycleKind(1)).markdown, code);
+});
+
+test("a line break in the first line of a list item is written, and read back", () => {
+  const written = "- One two  \n  Buckle my shoe\n- [ ] three  \n  four\n";
+  const doc = new Doc(written).at("shoe").type("!");
+  assert.equal(doc.markdown, written.replace("shoe", "shoe!"));
+  assert.equal(new Doc("- One two\n").at("two").run(c.lineBreak).type("Buckle").markdown, "- One two  \n  Buckle\n");
+  // an item with no words yet is its sign alone
+  assert.equal(new Doc("- a\n").at("a").run(c.enter).markdown, "- a\n-\n");
 });
 
 test("a bullet in a star list stays a star bullet when it becomes a to-do", () => {
