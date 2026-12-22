@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What the keys do. Each is a ProseMirror command: (state, dispatch) → handled?
+import { Fragment } from "prosemirror-model";
 import { Selection, TextSelection } from "prosemirror-state";
 import { chainCommands, lift, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { deleteColumn, deleteRow, deleteTable, goToNextCell, isInTable, selectedRect } from "prosemirror-tables";
+import { canJoin } from "prosemirror-transform";
 import { schema } from "./schema.js";
 
 const n = schema.nodes;
@@ -39,11 +41,22 @@ function itemAround($pos) {
   return null;
 }
 
+// The item whose own line the caret is in. What is written further down in an item
+// (a paragraph under its line) is a line of its own: not the item's.
+function ownItem($pos) {
+  const item = itemAround($pos);
+  return item && $pos.depth === item.depth + 1 && $pos.index(item.depth) === 0 ? item : null;
+}
+
+const isList = (node) => !!node && (node.type === n.bullet_list || node.type === n.ordered_list);
+
 export function kindAt($pos) {
   if ($pos.parent.type === n.code_block) return "code";
   for (let depth = $pos.depth; depth > 0; depth--) {
     const node = $pos.node(depth);
     if (node.type === n.list_item) {
+      // (under an item's own line: text, which can be made a list under the item)
+      if ($pos.index(depth) > 0) return "text";
       if (node.attrs.task) return "todo";
       return $pos.node(depth - 1).type === n.ordered_list ? "number" : "bullet";
     }
@@ -96,19 +109,38 @@ export function setList(type) {
   };
 }
 
+// The items of the selection become what they hold, where they are: their list is
+// parted around them. An item under another becomes text under that one.
 const outOfList = (state, dispatch) => {
-  let current = state, done = false;
-  const tr = state.tr;
-  for (let i = 0; i < 12 && itemAround(current.selection.$from); i++) {
-    const moved = liftListItem(n.list_item)(current, (step) => {
-      step.steps.forEach((s) => tr.step(s));
-      current = current.apply(step);
-      done = true;
-    });
-    if (!moved) break;
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, (node) => node.childCount > 0 && node.firstChild.type === n.list_item);
+  if (!range) return false;
+  if (dispatch) {
+    const list = range.parent, start = $from.before(range.depth);
+    let content = Fragment.empty;
+    for (let i = range.startIndex; i < range.endIndex; i++) content = content.append(list.child(i).content);
+    const first = range.startIndex === 0, last = range.endIndex === list.childCount;
+    const tr = state.tr;
+    let at = start;
+    if (first && last) tr.replaceWith(start, start + list.nodeSize, content);
+    else {
+      tr.delete(range.start, range.end);
+      if (!first) {
+        at = range.start + 1;
+        if (!last) {
+          tr.split(range.start, 1);
+          // (a numbered list goes on counting where it was parted)
+          if (list.type === n.ordered_list) tr.setNodeMarkup(at, null, { ...list.attrs, start: list.attrs.start + range.endIndex });
+        }
+      }
+      tr.insert(at, content);
+    }
+    // the caret stays in its words: before it there is one sign less for each item's start and end
+    const moved = ($pos) => at + ($pos.pos - range.start) - (2 * ($pos.index(range.depth) - range.startIndex) + 1);
+    tr.setSelection(TextSelection.create(tr.doc, moved(state.selection.$anchor), moved(state.selection.$head)));
+    dispatch(tr);
   }
-  if (done && dispatch) dispatch(tr.setSelection(Selection.fromJSON(tr.doc, current.selection.toJSON())));
-  return done;
+  return true;
 };
 
 // A code block becomes one paragraph for each of its lines.
@@ -149,6 +181,20 @@ const plainBlock = (state, dispatch) => {
   return $from.parent.type === n.heading ? setBlockType(n.paragraph)(state, dispatch) : false;
 };
 
+// A list made beside another of its kind is one list with it: so would it be read.
+const joinLists = (state, dispatch) => {
+  const { $from } = state.selection, item = itemAround($from);
+  if (!item) return false;
+  const depth = item.depth - 1, list = $from.node(depth);
+  const parent = $from.node(depth - 1), index = $from.index(depth - 1);
+  const tr = state.tr, before = $from.before(depth), after = $from.after(depth);
+  let done = false;
+  if (index < parent.childCount - 1 && parent.child(index + 1).type === list.type && canJoin(tr.doc, after)) { tr.join(after); done = true; }
+  if (index > 0 && parent.child(index - 1).type === list.type && canJoin(tr.doc, before)) { tr.join(before); done = true; }
+  if (done && dispatch) dispatch(tr);
+  return done;
+};
+
 const LISTS = { bullet: n.bullet_list, number: n.ordered_list, todo: n.bullet_list };
 
 function toKind(from, to) {
@@ -159,9 +205,9 @@ function toKind(from, to) {
   const leave = { text: [plainBlock], bullet: [outOfList], number: [outOfList], todo: [outOfList], quote: [lift], code: [codeToText] }[from];
   const enter = {
     text: [],
-    bullet: [wrapInList(n.bullet_list)],
-    number: [wrapInList(n.ordered_list)],
-    todo: [wrapInList(n.bullet_list), setTask("open")],
+    bullet: [wrapInList(n.bullet_list), joinLists],
+    number: [wrapInList(n.ordered_list), joinLists],
+    todo: [wrapInList(n.bullet_list), setTask("open"), joinLists],
     quote: [wrapIn(n.blockquote)],
     code: [textToCode],
   }[to];
@@ -222,13 +268,100 @@ export const headingLess = (state, dispatch) => {
 
 /** Enter in a list item: a new item, a to-do after a to-do. */
 export const splitItem = (state, dispatch) => {
-  const item = itemAround(state.selection.$from);
+  // (a paragraph under an item's line is split as any paragraph is)
+  const item = ownItem(state.selection.$from);
   if (!item) return false;
   return splitListItem(n.list_item, { task: item.node.attrs.task ? "open" : null })(state, dispatch);
 };
 
-export const indent = sinkListItem(n.list_item);
-export const outdent = liftListItem(n.list_item);
+// The first item of a list that comes straight after another list goes under that
+// list's last item.
+const itemUnderListBefore = (state, dispatch) => {
+  const { $from } = state.selection, item = ownItem($from);
+  if (!item) return false;
+  const depth = item.depth - 1, list = $from.node(depth);
+  if ($from.index(depth) !== 0) return false;
+  const index = $from.index(depth - 1), before = index > 0 && $from.node(depth - 1).child(index - 1);
+  if (!isList(before)) return false;
+  if (dispatch) {
+    const listPos = $from.before(depth), alone = list.childCount === 1;
+    const tr = state.tr.delete(alone ? listPos : item.pos, alone ? listPos + list.nodeSize : item.pos + item.node.nodeSize);
+    // (a list of this kind that is already under that item takes it)
+    const tail = before.lastChild.lastChild, into = isList(tail) && tail.type === list.type;
+    const at = listPos - 2 - (into ? 1 : 0);
+    const attrs = list.type === n.ordered_list ? { ...list.attrs, start: 1 } : list.attrs;
+    tr.insert(at, into ? item.node : list.type.create(attrs, item.node));
+    tr.setSelection(TextSelection.create(tr.doc, at + (into ? 0 : 1) + ($from.pos - item.pos)));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+// A line that is not an item's own (text, a quote, code) and comes straight after a
+// list goes under that list's last item; the lists it stood between are one again.
+const blockUnderListBefore = (state, dispatch) => {
+  const { $from } = state.selection, depth = $from.depth;
+  if (depth < 1) return false;
+  const parent = $from.node(depth - 1), index = $from.index(depth - 1);
+  const before = index > 0 && parent.child(index - 1);
+  if (!isList(before)) return false;
+  if (dispatch) {
+    const from = $from.before(depth), block = $from.parent, at = from - 2;
+    const tr = state.tr.delete(from, $from.after(depth)).insert(at, block);
+    const next = index < parent.childCount - 1 && parent.child(index + 1), seam = from + block.nodeSize;
+    if (next && next.type === before.type && canJoin(tr.doc, seam)) tr.join(seam);
+    tr.setSelection(TextSelection.create(tr.doc, at + 1 + $from.parentOffset));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+// A line under an item's own line comes out from under it, with what follows it
+// there: it stands after the item, and the items after it are a list of their own.
+const blockOutOfItem = (state, dispatch) => {
+  const { $from } = state.selection, depth = $from.depth;
+  if (depth < 3 || $from.node(depth - 1).type !== n.list_item || $from.index(depth - 1) === 0) return false;
+  if (dispatch) {
+    const item = $from.node(depth - 1), list = $from.node(depth - 2), index = $from.index(depth - 2);
+    const start = $from.before(depth);
+    const blocks = item.content.cut(start - $from.start(depth - 1));
+    const tr = state.tr.delete(start, $from.end(depth - 1));
+    let at = tr.mapping.map($from.after(depth - 1));
+    if (index < list.childCount - 1) {
+      tr.split(at, 1);
+      // (a numbered list goes on counting where it was parted)
+      if (list.type === n.ordered_list) tr.setNodeMarkup(at + 1, null, { ...list.attrs, start: list.attrs.start + index + 1 });
+    }
+    at += 1;
+    tr.insert(at, blocks);
+    tr.setSelection(TextSelection.create(tr.doc, at + 1 + $from.parentOffset));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+/**
+ * Tab, wherever the caret is in the line: the line goes under the item before it.
+ * A list item goes under the item above it; text (or the first item of a list)
+ * that follows a list goes under that list's last item.
+ */
+export const indent = (state, dispatch) => {
+  if (!ownItem(state.selection.$from)) return blockUnderListBefore(state, dispatch);
+  return sinkListItem(n.list_item)(state, dispatch) || itemUnderListBefore(state, dispatch);
+};
+
+/**
+ * Shift-Tab, wherever the caret is in the line: the line comes out from under the
+ * item it is under. An item that is under no other stays an item: it would lose its
+ * bullet, its number or its to-do, and so would what is under it (the keys for the
+ * kind of a line do that, when it is meant).
+ */
+export const outdent = (state, dispatch) => {
+  const { $from } = state.selection, item = ownItem($from);
+  if (!item) return blockOutOfItem(state, dispatch);
+  if (item.depth < 3 || $from.node(item.depth - 2).type !== n.list_item) return false;
+  return liftListItem(n.list_item)(state, dispatch);
+};
 
 const UNDONE = ["open", "ready", "doing"];
 

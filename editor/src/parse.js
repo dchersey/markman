@@ -134,6 +134,13 @@ class Reader {
     const items = token.items.map((item) => {
       let tokens = item.tokens.filter((t) => t.type !== "space" && t.type !== "checkbox");
       let task = item.task ? (item.checked ? "done" : "open") : null;
+      // (in a list with empty lines between its items, the lexer leaves the box inside
+      // the item's paragraph: it is the item's, not a part of its words)
+      if (task && tokens[0] && tokens[0].type === "paragraph" && tokens[0].tokens && tokens[0].tokens[0] && tokens[0].tokens[0].type === "checkbox") {
+        const box = tokens[0].tokens[0].raw || "";
+        const rest = (tokens[0].text || "").startsWith(box) ? tokens[0].text.slice(box.length) : tokens[0].text;
+        tokens = [{ ...tokens[0], text: rest, tokens: tokens[0].tokens.slice(1) }, ...tokens.slice(1)];
+      }
       // "[!]" is ready to be done, "[/]" is being done, "[>]" is put off for later,
       // "[~]" for some day, "[-]" was dropped: Markdown's own lexer knows only [ ] and [x]
       if (!task && tokens[0] && (tokens[0].type === "text" || tokens[0].type === "paragraph")) {

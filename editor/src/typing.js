@@ -26,8 +26,8 @@ const todoRule = new InputRule(/^\[([ xX>~!/-]?)\]\s$/, (state, match, start, en
   const $at = tr.doc.resolve(start);
   let depth = $at.depth;
   while (depth > 0 && $at.node(depth).type !== n.list_item) depth--;
-  if (depth > 0) {
-    if ($at.index(depth) !== 0) return null;
+  // an item's own line gets the box; a line under it becomes a to-do of its own, under it
+  if (depth > 0 && $at.index(depth) === 0 && $at.depth === depth + 1) {
     return tr.setNodeMarkup($at.before(depth), null, { ...$at.node(depth).attrs, task });
   }
   const range = $at.blockRange();

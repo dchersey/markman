@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
+import { chainCommands, splitBlock } from "prosemirror-commands";
 import { tableEditing } from "prosemirror-tables";
 import { parseMarkdown } from "../src/parse.js";
 import { serializeDoc } from "../src/serialize.js";
@@ -162,6 +163,74 @@ test("Tab and Shift-Tab move a list item in and out", () => {
   const doc = new Doc("- a\n- b\n- c\n").at("b").run(c.tab);
   assert.equal(doc.markdown, "- a\n  - b\n- c\n");
   assert.equal(doc.run(c.backTab).markdown, "- a\n- b\n- c\n");
+});
+
+test("Tab and Shift-Tab work wherever the caret is in the line", () => {
+  // (`at` puts the caret after the word: the end of the line)
+  const doc = new Doc("- one\n- two words here\n").at("two").run(c.tab);
+  assert.equal(doc.markdown, "- one\n  - two words here\n");
+  assert.equal(doc.at("here").run(c.backTab).markdown, "- one\n- two words here\n");
+});
+
+test("Shift-Tab leaves an item that is under no other an item, with what is under it", () => {
+  const written = "- [!] plan\n  - [ ] step\n  - note\n- [ ] other\n";
+  const doc = new Doc(written).at("plan").run(c.backTab);
+  assert.equal(doc.markdown, written);
+  assert.equal(doc.at("other").run(c.backTab).markdown, written);
+});
+
+test("Tab puts text that follows a list under the list's last item, and Shift-Tab takes it out", () => {
+  const doc = new Doc("- [!] first\n\ntext after\n\n- [ ] step\n- note\n").at("after").run(c.tab);
+  // the lists the text stood between are one list again
+  assert.equal(doc.markdown, "- [!] first\n\n  text after\n- [ ] step\n- note\n");
+  // an item goes under the one above it, wherever the caret is in its line
+  assert.equal(doc.at("step").run(c.tab).at("note").run(c.tab).markdown, "- [!] first\n\n  text after\n  - [ ] step\n  - note\n");
+  // out again: the text stands after the item, and takes what followed it there along
+  assert.equal(doc.at("after").run(c.backTab).markdown, "- [!] first\n\ntext after\n\n- [ ] step\n- note\n");
+  // text with no list before it has nothing to go under
+  const plain = new Doc("one\n\ntwo\n").at("two").run(c.tab);
+  assert.equal(plain.markdown, "one\n\ntwo\n");
+});
+
+test("text taken out from under an item in the middle of a list parts the list", () => {
+  const doc = new Doc("1. a\n\n   under a\n\n2. b\n\n3. c\n").at("under").run(c.backTab);
+  assert.equal(doc.markdown, "1. a\n\nunder a\n\n2. b\n\n3. c\n");
+  assert.equal(doc.run(c.tab).markdown, "1. a\n\n   under a\n\n2. b\n\n3. c\n");
+});
+
+test("the first item of a list that follows another list goes under that list's last item", () => {
+  const doc = new Doc("- a\n\n1. one\n2. two\n").at("one").run(c.tab);
+  assert.equal(doc.markdown, "- a\n  1. one\n\n1. two\n");
+  assert.equal(doc.at("two").run(c.tab).markdown, "- a\n  1. one\n  2. two\n");
+});
+
+test("under an item's own line, a line is a line of its own: its kind changes alone", () => {
+  // the to-do key on text under a to-do makes a to-do under it, and leaves the one above alone
+  const doc = new Doc("- [!] plan\n\n  more about it\n- [ ] other\n").at("about").run(c.toggleKind("todo"));
+  assert.equal(doc.markdown, "- [!] plan\n\n  - [ ] more about it\n\n- [ ] other\n");
+  // and text again, still under it
+  assert.equal(doc.run(c.toggleKind("todo")).markdown, "- [!] plan\n\n  more about it\n- [ ] other\n");
+  // Enter in it starts another paragraph under the item, not another item
+  assert.equal(doc.at("about it").run(chainCommands(c.enter, splitBlock)).type("next").markdown, "- [!] plan\n\n  more about it\n\n  next\n\n- [ ] other\n");
+});
+
+test("a line made a list beside a list of its kind joins it", () => {
+  const doc = new Doc("- [!] first\n\nwas an item\n\n- [ ] step\n").at("was").run(c.toggleKind("todo"));
+  assert.equal(doc.markdown, "- [!] first\n- [ ] was an item\n- [ ] step\n");
+  assert.equal(doc.at("step").run(c.tab).markdown, "- [!] first\n- [ ] was an item\n  - [ ] step\n");
+  // an item made text is text where it stood: under the item it was under
+  assert.equal(doc.run(c.toggleKind("todo")).markdown, "- [!] first\n- [ ] was an item\n\n  step\n");
+  // and one that is under no other stands between the parts of its list
+  assert.equal(new Doc("1. a\n2. b\n3. c\n").at("b").run(c.toggleKind("number")).markdown, "1. a\n\nb\n\n3. c\n");
+});
+
+test("a to-do in a list with empty lines between its items has its box, not the box's signs as words", () => {
+  const doc = new Doc("- [!] a\n\n- [ ] Test\n\n- [x] Done\n\n- With bullet\n");
+  const items = [];
+  doc.state.doc.descendants((node) => { if (node.type.name === "list_item") items.push(`${node.attrs.task}:${node.textContent}`); });
+  assert.deepEqual(items, ["ready:a", "open:Test", "done:Done", "null:With bullet"]);
+  // edited, it is written with one box
+  assert.equal(doc.at("Test").type("s").markdown, "- [!] a\n\n- [ ] Tests\n\n- [x] Done\n\n- With bullet\n");
 });
 
 test("Enter after a to-do starts another, open", () => {
