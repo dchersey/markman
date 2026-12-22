@@ -245,7 +245,7 @@ function remark(raw, marker, ordered) {
 
 function sameAfterReading(markdown, node, source) {
   try {
-    const { doc } = parseMarkdown(markdown, { breaks: source.breaks });
+    const { doc } = parseMarkdown(markdown, { breaks: source.breaks, without: source.without });
     return doc.childCount === 1 && doc.firstChild.eq(node);
   } catch { return false; }
 }

@@ -18,19 +18,24 @@ function decode(text) {
 
 export const blockKey = (node) => node.type.name + ":" + node.childCount + ":" + node.textContent.slice(0, 80);
 
+// A to-do's box, as the words it is written with.
+const boxText = (token) => ({ type: "text", raw: token.raw, text: token.raw });
+
 /**
  * `{doc, source}`. `source` is what the writer needs to give untouched blocks
- * back exactly: see serialize.js.
+ * back exactly: see serialize.js. `options.without` names what the document is
+ * not to have ("todo", "table"): what is written as one is read as its words.
  */
 export function parseMarkdown(text, options = {}) {
   const breaks = !!options.breaks;
+  const without = [...(options.without || [])];
   const bom = text.startsWith("\uFEFF");
   if (bom) text = text.slice(1);
   const crlf = /\r\n/.test(text);
   if (crlf) text = text.replace(/\r\n/g, "\n");
 
   const source = {
-    bom, crlf, breaks, prefix: "", count: 0,
+    bom, crlf, breaks, without, prefix: "", count: 0,
     blocks: new WeakMap(), items: new WeakMap(), blockKeys: new Map(), itemKeys: new Map(),
     style: { bullet: "-", delim: ".", fence: "```" },
   };
@@ -55,7 +60,7 @@ export function parseMarkdown(text, options = {}) {
   }
 
   const counts = { "-": 0, "*": 0, "+": 0, ".": 0, ")": 0, "```": 0, "~~~": 0 };
-  const reader = new Reader(source, breaks, counts);
+  const reader = new Reader(source, breaks, counts, without);
   for (const token of marked.lexer(text, { gfm: true, breaks })) {
     if (token.type === "space") { trailing(token.raw); continue; }
     const node = reader.block(token);
@@ -87,7 +92,10 @@ function trimmed(nodes) {
 }
 
 class Reader {
-  constructor(source, breaks, counts) { this.source = source; this.breaks = breaks; this.counts = counts; }
+  constructor(source, breaks, counts, without = []) {
+    this.source = source; this.breaks = breaks; this.counts = counts;
+    this.noTodo = without.includes("todo"); this.noTable = without.includes("table");
+  }
 
   blocks(tokens) {
     const out = [];
@@ -118,7 +126,13 @@ class Reader {
       }
       case "list": return this.list(token);
       case "hr": return n.horizontal_rule.create({ markup: token.raw.trim() });
-      case "table": return this.table(token);
+      case "table":
+        // (no tables here: the lines are a paragraph, pipes and all)
+        if (this.noTable) {
+          const raw = token.raw.replace(/\n+$/, "");
+          return n.paragraph.create(null, trimmed(this.inline(marked.Lexer.lexInline(raw, { gfm: true, breaks: this.breaks }))));
+        }
+        return this.table(token);
       case "html": return n.raw_block.create({ text: token.raw.replace(/\n+$/, ""), kind: "html" });
       case "def": return n.raw_block.create({ text: token.raw.replace(/\n+$/, ""), kind: "def" });
       default:
@@ -131,37 +145,59 @@ class Reader {
     const first = /^\s*(?:([-+*])|\d+([.)]))/.exec(token.raw) || [];
     if (first[1]) this.counts[first[1]]++;
     if (first[2]) this.counts[first[2]]++;
-    const items = token.items.map((item) => {
-      let tokens = item.tokens.filter((t) => t.type !== "space" && t.type !== "checkbox");
-      let task = item.task ? (item.checked ? "done" : "open") : null;
-      // (in a list with empty lines between its items, the lexer leaves the box inside
-      // the item's paragraph: it is the item's, not a part of its words)
-      if (task && tokens[0] && tokens[0].type === "paragraph" && tokens[0].tokens && tokens[0].tokens[0] && tokens[0].tokens[0].type === "checkbox") {
-        const box = tokens[0].tokens[0].raw || "";
-        const rest = (tokens[0].text || "").startsWith(box) ? tokens[0].text.slice(box.length) : tokens[0].text;
-        tokens = [{ ...tokens[0], text: rest, tokens: tokens[0].tokens.slice(1) }, ...tokens.slice(1)];
-      }
-      // "[!]" is ready to be done, "[/]" is being done, "[>]" is put off for later,
-      // "[~]" for some day, "[-]" was dropped: Markdown's own lexer knows only [ ] and [x]
-      if (!task && tokens[0] && (tokens[0].type === "text" || tokens[0].type === "paragraph")) {
-        const dropped = /^\[([->~!/])\][ \t]+/.exec(tokens[0].text || "");
-        if (dropped) {
-          task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing" }[dropped[1]];
-          const rest = tokens[0].text.slice(dropped[0].length);
-          tokens = [{ ...tokens[0], raw: rest, text: rest, tokens: marked.Lexer.lexInline(rest, { gfm: true, breaks: this.breaks }) }, ...tokens.slice(1)];
-        }
-      }
-      let inner = this.blocks(tokens);
-      if (!inner.length || inner[0].type !== n.paragraph) inner = [n.paragraph.create(), ...inner];
-      const node = n.list_item.create({ task }, inner);
-      this.source.items.set(node, item.raw);
-      const key = blockKey(node);
-      (this.source.itemKeys.get(key) || this.source.itemKeys.set(key, []).get(key)).push({ node, raw: item.raw });
-      return node;
-    });
+    const items = token.items.map((item) => this.noTodo ? this.plainItem(item) : this.item(item));
     return token.ordered
       ? n.ordered_list.create({ start: token.start === "" ? 1 : +token.start, delim: first[2] || ".", tight: !token.loose }, items)
       : n.bullet_list.create({ marker: first[1] || "-", tight: !token.loose }, items);
+  }
+
+  // An item where there are no to-dos: a box written at its start is words.
+  plainItem(item) {
+    let tokens = item.tokens.filter((t) => t.type !== "space");
+    const [first, next] = tokens;
+    if (first && first.type === "checkbox") {
+      const worded = next && (next.type === "text" || next.type === "paragraph");
+      const rest = worded ? next.tokens || [{ type: "text", raw: next.raw, text: next.text }] : [];
+      const joined = { type: "text", raw: first.raw + (worded ? next.raw : ""), text: first.raw + (worded ? next.text : ""), tokens: [boxText(first), ...rest] };
+      tokens = [worded ? { ...next, ...joined, type: next.type } : joined, ...tokens.slice(worded ? 2 : 1)];
+    } else if (first && first.type === "paragraph" && first.tokens && first.tokens[0] && first.tokens[0].type === "checkbox") {
+      tokens = [{ ...first, tokens: [boxText(first.tokens[0]), ...first.tokens.slice(1)] }, ...tokens.slice(1)];
+    }
+    return this.itemNode(item, null, tokens);
+  }
+
+  item(item) {
+    let tokens = item.tokens.filter((t) => t.type !== "space" && t.type !== "checkbox");
+    let task = item.task ? (item.checked ? "done" : "open") : null;
+    // (in a list with empty lines between its items, the lexer leaves the box inside
+    // the item's paragraph: it is the item's, not a part of its words)
+    if (task && tokens[0] && tokens[0].type === "paragraph" && tokens[0].tokens && tokens[0].tokens[0] && tokens[0].tokens[0].type === "checkbox") {
+      const box = tokens[0].tokens[0].raw || "";
+      const rest = (tokens[0].text || "").startsWith(box) ? tokens[0].text.slice(box.length) : tokens[0].text;
+      tokens = [{ ...tokens[0], text: rest, tokens: tokens[0].tokens.slice(1) }, ...tokens.slice(1)];
+    }
+    // "[!]" is ready to be done, "[/]" is being done, "[>]" is put off for later,
+    // "[~]" for some day, "[-]" was dropped: Markdown's own lexer knows only [ ] and [x]
+    if (!task && tokens[0] && (tokens[0].type === "text" || tokens[0].type === "paragraph")) {
+      const dropped = /^\[([->~!/])\][ \t]+/.exec(tokens[0].text || "");
+      if (dropped) {
+        task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing" }[dropped[1]];
+        const rest = tokens[0].text.slice(dropped[0].length);
+        tokens = [{ ...tokens[0], raw: rest, text: rest, tokens: marked.Lexer.lexInline(rest, { gfm: true, breaks: this.breaks }) }, ...tokens.slice(1)];
+      }
+    }
+    return this.itemNode(item, task, tokens);
+  }
+
+  itemNode(item, task, tokens) {
+    const n = schema.nodes;
+    let inner = this.blocks(tokens);
+    if (!inner.length || inner[0].type !== n.paragraph) inner = [n.paragraph.create(), ...inner];
+    const node = n.list_item.create({ task }, inner);
+    this.source.items.set(node, item.raw);
+    const key = blockKey(node);
+    (this.source.itemKeys.get(key) || this.source.itemKeys.set(key, []).get(key)).push({ node, raw: item.raw });
+    return node;
   }
 
   table(token) {

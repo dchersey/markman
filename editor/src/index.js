@@ -12,7 +12,7 @@ import { tableEditing } from "prosemirror-tables";
 import { schema, safeUrl } from "./schema.js";
 import { parseMarkdown } from "./parse.js";
 import { fragmentMarkdown, serializeDoc } from "./serialize.js";
-import { autolink, typing } from "./typing.js";
+import { autolink, typingFor } from "./typing.js";
 import * as commands from "./commands.js";
 import { corrections, learnFrom, readCorrections, textBefore, withLearned } from "./correct.js";
 
@@ -105,7 +105,10 @@ function imageView(options) {
 
 /**
  * The editor, in `element`. Options: `markdown`, `editable`, `breaks` (a line end
- * inside a paragraph is a line break), `spellcheck`, `onChange(editor)`,
+ * inside a paragraph is a line break), `without` (what the document is not to have:
+ * `["todo", "table"]`, either or both; their keys do nothing, what is typed or pasted
+ * as one stays words, and Markdown that writes one is read as its words),
+ * `spellcheck`, `onChange(editor)`,
  * `onOpenLink(href)`, `imageUrl(src)`, `rawHtml(text, kind)`, `copy: "markdown"`
  * (the clipboard gets the selection as Markdown and no rich text), `corrections` (a
  * list of typos, corrected as they are typed: see correct.js) and `onLearn(learned)`
@@ -118,6 +121,16 @@ export function create(element, options = {}) {
   let source, saved, linkBox = null;
   let listed = readCorrections(options.corrections);
   const editable = options.editable !== false;
+  const without = [...(options.without || [])];
+  const noTodo = without.includes("todo"), noTable = without.includes("table");
+  const reading = { breaks: !!options.breaks, without };
+  // the commands of this editor: all of them, less those of what it is without
+  const kinds = commands.KINDS.filter((kind) => !(noTodo && kind === "todo"));
+  const mine = Object.fromEntries(Object.entries(COMMANDS).filter(([name]) => !(noTodo && name === "todo") && !(noTable && (name === "row-below" || name === "column-right"))));
+  if (noTodo) {
+    mine["kind-next"] = { ...mine["kind-next"], run: commands.cycleKind(1, kinds) };
+    mine["kind-previous"] = { ...mine["kind-previous"], run: commands.cycleKind(-1, kinds) };
+  }
 
   const open = (href) => {
     if (href.startsWith("#")) return editor.scrollToHeading(decodeURIComponent(href.slice(1)));
@@ -153,8 +166,9 @@ export function create(element, options = {}) {
   };
   const closeLinkBox = () => { if (linkBox) { const box = linkBox; linkBox = null; box.remove(); } };
 
-  const keys = { "Mod-k": editLink, Enter: commands.enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
-  for (const command of Object.values(COMMANDS)) for (const key of command.keys) keys[key] = command.run;
+  const enter = noTable ? chainCommands(commands.lineToCode, commands.splitItem) : commands.enter;
+  const keys = { "Mod-k": editLink, Enter: enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
+  for (const command of Object.values(mine)) for (const key of command.keys) keys[key] = command.run;
 
   // The last two words before the caret are a typo and its correction: the pair is
   // learned, and replaced by the correction.
@@ -234,8 +248,38 @@ export function create(element, options = {}) {
     return true;
   };
 
+  // What is pasted as rich text, where there are no to-dos or tables: a to-do is an
+  // item like the others, and each row of a table a line of its own.
+  const lines = (table) => {
+    const out = [];
+    const row = (cells) => {
+      const words = [];
+      cells.forEach((cell) => { if (words.length) words.push(schema.text("\t")); cell.forEach((piece) => words.push(piece)); });
+      out.push(schema.nodes.paragraph.create(null, words));
+    };
+    if (table.type === schema.nodes.table) table.forEach((cells) => row(cells));
+    else if (table.type === schema.nodes.table_row) row(table);
+    else row({ forEach: (each) => each(table) });
+    return out;
+  };
+  const plain = (fragment, found) => {
+    const out = [];
+    fragment.forEach((node) => {
+      const name = node.type.name;
+      if (noTable && (name === "table" || name === "table_row" || name === "table_cell" || name === "table_header")) { found.table = true; out.push(...lines(node)); }
+      else if (noTodo && name === "list_item" && node.attrs.task) out.push(node.type.create({ ...node.attrs, task: null }, plain(node.content, found), node.marks));
+      else out.push(node.isLeaf || node.isText ? node : node.copy(plain(node.content, found)));
+    });
+    return Fragment.fromArray(out);
+  };
+
   const behaviour = new Plugin({
     props: {
+      transformPasted(slice) {
+        if (!noTodo && !noTable) return slice;
+        const found = {}, content = plain(slice.content, found);
+        return found.table ? Slice.maxOpen(content) : new Slice(content, slice.openStart, slice.openEnd);
+      },
       // While the document can be edited, a click on a link is ours to act on. When
       // it cannot, the link behaves as any link does and the host decides.
       handleClick(view, pos, event) {
@@ -261,7 +305,7 @@ export function create(element, options = {}) {
           const lines = text.split(/\r?\n/).map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line) : null));
           return lines.length === 1 ? new Slice(lines[0].content, 0, 0) : new Slice(schema.nodes.doc.create(null, lines).content, 1, 1);
         }
-        const { doc } = parseMarkdown(text, { breaks: !!options.breaks });
+        const { doc } = parseMarkdown(text, reading);
         if (doc.childCount === 1 && doc.firstChild.type === schema.nodes.paragraph) {
           // one run of text: the spaces around it are part of what was copied
           const lead = /^[ \t]*/.exec(text)[0], trail = /\n/.test(text) ? "" : /[ \t]*$/.exec(text)[0];
@@ -276,10 +320,10 @@ export function create(element, options = {}) {
     },
   });
 
-  const plugins = [typing, corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), tableEditing(), autolink, behaviour, names];
+  const plugins = [typingFor(without), corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), ...(noTable ? [] : [tableEditing()]), autolink, behaviour, names];
 
   const stateFor = (markdown) => {
-    const read = parseMarkdown(markdown || "", { breaks: !!options.breaks });
+    const read = parseMarkdown(markdown || "", reading);
     source = read.source;
     saved = read.doc;
     return EditorState.create({ doc: read.doc, plugins });
@@ -316,7 +360,7 @@ export function create(element, options = {}) {
     markSaved() { saved = view.state.doc; },
     /** Runs a command by its name (see COMMANDS, and "link"). */
     run(name) {
-      const command = name === "link" ? editLink : COMMANDS[name] && COMMANDS[name].run;
+      const command = name === "link" ? editLink : mine[name] && mine[name].run;
       if (!command || !editable) return false;
       view.focus();
       return command(view.state, view.dispatch, view);

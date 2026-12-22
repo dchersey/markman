@@ -380,3 +380,42 @@ test("planned to-dos ([!] ready, [/] in progress) are read and kept; a click tic
   assert.equal(doc.run(c.toggleTask(at("ready"), false)).markdown, "- [x] ready\n- [ ] in progress\n- [x] open\n- [x] done\n");
   assert.deepEqual(tasks(), ["done", "open", "done", "done"]);
 });
+
+// ── an editor without to-dos or tables (the `without` option) ───────────────────────
+
+test("without to-dos, a box at the start of an item is words, and is written back as it was", () => {
+  const before = "- [ ] buy **milk**\n- [x] done\n\n1. [!] ready\n";
+  const doc = new Doc(before, { without: ["todo"] });
+  const tasks = [];
+  doc.state.doc.descendants((node) => { if (node.type.name === "list_item") tasks.push([node.attrs.task, node.textContent]); });
+  assert.deepEqual(tasks, [[null, "[ ] buy milk"], [null, "[x] done"], [null, "[!] ready"]]);
+  assert.equal(doc.markdown, before);
+  doc.at("milk").type("!");
+  assert.equal(doc.markdown, before.replace("**milk**", "**milk!**"));
+});
+
+test("without to-dos, the kinds of a line go round without one", () => {
+  const kinds = c.KINDS.filter((kind) => kind !== "todo");
+  const doc = new Doc("a line\n", { without: ["todo"] }).at("a line");
+  const seen = [];
+  for (let i = 0; i < kinds.length; i++) { doc.run(c.cycleKind(1, kinds)); seen.push(c.kindAt(doc.state.selection.$from)); }
+  assert.deepEqual(seen, ["bullet", "number", "quote", "code", "text"]);
+  doc.run(c.cycleKind(-1, kinds));
+  assert.equal(c.kindAt(doc.state.selection.$from), "code");
+});
+
+test("without tables, the lines of one are a paragraph and stay as written", () => {
+  const before = "before\n\n| a | b |\n|---|---|\n| 1 | **2** |\n\nafter\n";
+  for (const breaks of [false, true]) {
+    const doc = new Doc(before, { without: ["table"], breaks });
+    const types = [];
+    doc.state.doc.forEach((node) => types.push(node.type.name));
+    assert.deepEqual(types, ["paragraph", "paragraph", "paragraph"]);
+    assert.match(doc.state.doc.child(1).textContent, /^\| a \| b \|/);
+    assert.equal(doc.markdown, before);
+    doc.at("| 1").type("0");
+    const again = parseMarkdown(doc.markdown, { without: ["table"], breaks }).doc;
+    assert.equal(again.childCount, 3);
+    assert.match(again.child(1).textContent, /\| 10 \| 2 \|$/);
+  }
+});

@@ -214,10 +214,13 @@ function toKind(from, to) {
   return sequence(...leave, ...enter);
 }
 
-export function cycleKind(direction) {
+/** The next kind of line (or the one before); `kinds` is the round, for an editor without some. */
+export function cycleKind(direction, kinds = KINDS) {
   return (state, dispatch) => {
     const from = kindAt(state.selection.$from);
-    const to = KINDS[(KINDS.indexOf(from) + direction + KINDS.length) % KINDS.length];
+    // (a line of a kind that is not in the round, read from a file: the round starts over)
+    const at = kinds.indexOf(from);
+    const to = at < 0 ? kinds[0] : kinds[(at + direction + kinds.length) % kinds.length];
     toKind(from, to)(state, dispatch);
     return true;
   };
