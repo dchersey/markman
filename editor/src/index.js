@@ -11,7 +11,7 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { tableEditing } from "prosemirror-tables";
 import { schema, safeUrl } from "./schema.js";
 import { parseMarkdown } from "./parse.js";
-import { serializeDoc, sliceMarkdown } from "./serialize.js";
+import { lineOf, serializeDoc, sliceMarkdown } from "./serialize.js";
 import { autolink, typingFor } from "./typing.js";
 import * as commands from "./commands.js";
 import { corrections, learnFrom, readCorrections, textBefore, withLearned } from "./correct.js";
@@ -266,6 +266,10 @@ export function create(element, options = {}) {
       slice = Slice.fromJSON(schema, own.slice);
       slice.content.forEach((node) => node.check());
       if (sliceMarkdown(slice, source) !== own.text) return false;
+      // Of what lies within one line the Markdown says the words and no more, so the
+      // words are all that is taken: not the line they came in, nor what that is in.
+      const line = lineOf(slice);
+      if (line) slice = new Slice(line.type.spec.code ? Fragment.from(line.textContent ? schema.text(line.textContent) : []) : line.content, 0, 0);
     } catch { return false; }
     event.preventDefault();
     slice = commands.pastedUnderTodo(slice, view.state);

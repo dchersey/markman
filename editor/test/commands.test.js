@@ -408,6 +408,17 @@ test("what is copied from within one line is its words, wherever the line is", a
   assert.equal(copied("bold", "to-do"), "- **bold** item\n  - under it\n- [ ] a to-do");
   assert.equal(copied("The", "first"), "# The Title\n\n- first");
   assert.equal(copied("quoted", "let a"), "> quoted words\n\n```\nlet a\n```");
+
+  // the line itself is told apart from what it is in, so that a paste can take the words alone
+  const { lineOf } = await import("../src/serialize.js");
+  doc.at("irst", "bold");
+  assert.equal(lineOf(doc.state.selection.content()).type.name, "paragraph");
+  doc.at("let a", "let c;");
+  assert.equal(lineOf(doc.state.selection.content()).type.name, "code_block");
+  doc.at("first", "under it");
+  assert.equal(lineOf(doc.state.selection.content()), null);
+  // (a whole block, closed at both ends, is a block)
+  assert.equal(lineOf(doc.state.doc.slice(0, doc.state.doc.firstChild.nodeSize)), null);
 });
 
 test("an address is judged as a browser would read it", async () => {
