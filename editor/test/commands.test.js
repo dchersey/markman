@@ -7,7 +7,7 @@ import { history, undo } from "prosemirror-history";
 import { chainCommands, splitBlock } from "prosemirror-commands";
 import { tableEditing } from "prosemirror-tables";
 import { parseMarkdown } from "../src/parse.js";
-import { serializeDoc } from "../src/serialize.js";
+import { fragmentMarkdown, serializeDoc } from "../src/serialize.js";
 import { autolink } from "../src/typing.js";
 import * as c from "../src/commands.js";
 
@@ -385,6 +385,31 @@ test("a copied selection is Markdown: part of a line keeps emphasis and link tar
   assert.equal(copied("one", "two"), "* one\n* two");
 });
 
+test("what is copied from within one line is its words, wherever the line is", async () => {
+  const { sliceMarkdown } = await import("../src/serialize.js");
+  const doc = new Doc("# The Title\n\n- first **bold** item\n  - under it\n- [ ] a to-do\n\n> quoted words\n\n```\nlet a = *b*;\nlet c;\n```\n\n| h1 | h2 |\n|---|---|\n| cell one | cell two |\n");
+  const copied = (from, until) => {
+    doc.at(from, until);
+    return sliceMarkdown(doc.state.selection.content(), doc.source);
+  };
+  assert.equal(copied("first", "first"), "first");
+  assert.equal(copied("irst", "bold"), "irst **bold**");
+  assert.equal(copied("first", "item"), "first **bold** item");
+  assert.equal(copied("under it", "under it"), "under it");
+  assert.equal(copied("a to-do", "a to-do"), "a to-do");
+  assert.equal(copied("quoted", "quoted"), "quoted");
+  assert.equal(copied("Title", "Title"), "Title");
+  assert.equal(copied("The", "Title"), "The Title");
+  assert.equal(copied("a = *b*", "a = *b*"), "a = *b*");
+  assert.equal(copied("let a", "let c;"), "let a = *b*;\nlet c;");
+  assert.equal(copied("cell", "one"), "cell one");
+  // more than a line: blocks, each with its marker
+  assert.equal(copied("first", "under it"), "- first **bold** item\n  - under it");
+  assert.equal(copied("bold", "to-do"), "- **bold** item\n  - under it\n- [ ] a to-do");
+  assert.equal(copied("The", "first"), "# The Title\n\n- first");
+  assert.equal(copied("quoted", "let a"), "> quoted words\n\n```\nlet a\n```");
+});
+
 test("an address is judged as a browser would read it", async () => {
   const { safeUrl } = await import("../src/schema.js");
   for (const bad of ["javascript:alert(1)", "java\tscript:alert(1)", "java\nscript:alert(1)", "\u0001javascript:alert(1)", " JaVaScRiPt:alert(1)", "j\ra\tv\nascript:x", "data:text/html,x", "vbscript:x", "file:///etc/passwd"]) {
@@ -538,4 +563,24 @@ test("what is pasted in a to-do or under it stays under the to-do", () => {
   // elsewhere a paste is what it was
   assert.equal(pasted(new Doc("text before\n").at("before"), "- one\n- two\n").markdown, "text before\n\n- one\n- two\n");
   assert.equal(pasted(new Doc("- item\n").at("item"), "- one\n- two\n").markdown, "- item\n  - one\n  - two\n");
+});
+
+test("a selection takes the markers of the items it passes, and of the one it begins with from its first word", () => {
+  const list = "- one\n- two\n  - under two\n- three\n\nafter\n\n1. first\n2. second\n";
+  const taken = (doc) => c.itemsTaken(doc.state).map((item) => (item.first ? "*" : "") + doc.state.doc.nodeAt(item.from).firstChild.textContent + (item.last ? "." : "")).join(" ");
+  assert.equal(taken(new Doc(list).at("one", "three")), "*one two under two three.");
+  assert.equal(taken(new Doc(list).at("two", "under two")), "*two under two.");
+  assert.equal(taken(new Doc(list).at("under two", "after")), "*under two three");
+  assert.equal(taken(new Doc(list).at("first", "second")), "*first second.");
+  assert.equal(taken(new Doc("- [ ] buy milk\n- [ ] call home\n").at("buy", "home")), "*buy milk call home.");
+  // from inside the line, the item it begins in keeps its marker
+  assert.equal(taken(new Doc(list).at("ne", "three")), "two under two three.");
+  assert.equal(taken(new Doc(list).at("after", "second")), "first second.");
+  // one line alone, or a caret, takes none
+  assert.equal(taken(new Doc(list).at("one", "one")), "");
+  assert.equal(taken(new Doc(list).at("one")), "");
+
+  // and what is copied says so: every item has its marker, the first too
+  const doc = new Doc(list).at("one", "three");
+  assert.equal(fragmentMarkdown(doc.state.selection.content().content, doc.source), "- one\n- two\n  - under two\n- three");
 });

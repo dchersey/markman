@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The editor: Markdown in, the styled document to edit, Markdown out.
-import { AllSelection, EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { AllSelection, EditorState, NodeSelection, Plugin } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { Fragment, Slice } from "prosemirror-model";
 import { baseKeymap, chainCommands } from "prosemirror-commands";
@@ -11,7 +11,7 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { tableEditing } from "prosemirror-tables";
 import { schema, safeUrl } from "./schema.js";
 import { parseMarkdown } from "./parse.js";
-import { fragmentMarkdown, serializeDoc } from "./serialize.js";
+import { serializeDoc, sliceMarkdown } from "./serialize.js";
 import { autolink, typingFor } from "./typing.js";
 import * as commands from "./commands.js";
 import { corrections, learnFrom, readCorrections, textBefore, withLearned } from "./correct.js";
@@ -21,6 +21,25 @@ export * as correct from "./correct.js";
 
 // the clipboard type that carries a copied selection back into this editor
 const SLICE = "application/x-markdown-editor-slice";
+
+// What an editor of this page last put on the clipboard, `{ text, slice }`, for as
+// long as nothing else can have changed it: another program may copy while the window
+// is not in front, and so may the rest of the page.
+let copied = null;
+// The selection that was copied by being made (`copyOnSelect`): where it is, the text
+// it put on the clipboard, and what the clipboard held before it.
+let picked = null;
+// what a copy is to put on the clipboard in place of the selection
+let handing = null;
+const watched = new WeakSet();
+const watch = (page) => {
+  if (watched.has(page)) return;
+  watched.add(page);
+  const forget = () => { copied = null; picked = null; };
+  if (page.defaultView) page.defaultView.addEventListener("blur", forget);
+  page.addEventListener("copy", forget, true);
+  page.addEventListener("cut", forget, true);
+};
 
 const slug = (text) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-") || "section";
 
@@ -114,7 +133,8 @@ function imageView(options) {
  * list of typos, corrected as they are typed: see correct.js) and `onLearn(learned)`
  * (with it, Option+Shift+[ learns the last two words typed as a typo and its
  * correction, and Option+Shift+] as word endings; it is given the list's new line,
- * or `{ error }`).
+ * or `{ error }`) and `copyOnSelect` (a selection made with the mouse is copied as it
+ * is made, with no key pressed).
  */
 export function create(element, options = {}) {
   const editor = {};
@@ -210,7 +230,7 @@ export function create(element, options = {}) {
       if (selection instanceof AllSelection || (selection.from <= 1 && selection.to >= doc.content.size - 1)) {
         return serializeDoc(doc, source).text.replace(/^\n+/, "").replace(/\n+$/, "");
       }
-      return fragmentMarkdown(selection.content().content, source);
+      return sliceMarkdown(selection.content(), source);
     } catch { return null; }
   };
 
@@ -219,6 +239,9 @@ export function create(element, options = {}) {
   // copied also travels in a form only this editor reads, so that a paste back here
   // is exact.
   const copyOut = (cut) => (_view, event) => {
+    if (handing) return handOver(event);
+    copied = noted();
+    picked = null;
     if (options.copy !== "markdown" || !event.clipboardData) return false;
     const text = selectionMarkdown();
     if (text === null) return false;
@@ -229,6 +252,7 @@ export function create(element, options = {}) {
     return true;
   };
   const pasteIn = (_view, event) => {
+    if (pasteOver(event)) return true;
     if (options.copy !== "markdown" || !editable || !event.clipboardData) return false;
     let own = null;
     try { own = JSON.parse(event.clipboardData.getData(SLICE) || "null"); } catch { own = null; }
@@ -241,11 +265,90 @@ export function create(element, options = {}) {
     try {
       slice = Slice.fromJSON(schema, own.slice);
       slice.content.forEach((node) => node.check());
-      if (fragmentMarkdown(slice.content, source) !== own.text) return false;
+      if (sliceMarkdown(slice, source) !== own.text) return false;
     } catch { return false; }
     event.preventDefault();
     slice = commands.pastedUnderTodo(slice, view.state);
     view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
+    return true;
+  };
+
+  // What a copy of the selection puts on the clipboard, for this page to remember;
+  // null when it cannot say (cells of a table).
+  const noted = () => {
+    const { selection } = view.state;
+    if (selection.empty || selection.$anchorCell) return null;
+    try {
+      const slice = selection.content();
+      const text = options.copy === "markdown" ? selectionMarkdown() : sliceMarkdown(slice, source);
+      return text === null ? null : { text, slice };
+    } catch { return null; }
+  };
+
+  // With `copyOnSelect`, a selection made with the mouse is copied as it is made:
+  // the same copy a key makes, so the clipboard gets what Copy would give it.
+  // `before` is what the clipboard held when the button was let go.
+  const pick = (before) => {
+    if (view.isDestroyed) return;
+    const { selection, doc } = view.state;
+    if (selection.empty || selection instanceof NodeSelection) return;
+    if (picked && picked.view === view && picked.doc === doc && picked.from === selection.from && picked.to === selection.to) return;
+    const held = copied;
+    copied = null;
+    let done = false;
+    try { done = view.dom.ownerDocument.execCommand("copy"); } catch { done = false; }
+    if (copied) picked = { view, doc, from: selection.from, to: selection.to, text: copied.text, before };
+    else if (!done) copied = held;
+  };
+  const picking = (_view, event) => {
+    if (!options.copyOnSelect || event.button !== 0) return false;
+    const page = view.dom.ownerDocument;
+    const off = () => { page.removeEventListener("mouseup", up, true); page.removeEventListener("dragstart", off, true); };
+    const up = () => {
+      off();
+      // now, while the release of the button still counts as the person's doing; and
+      // once more when the page has caught up, should the selection have changed since
+      const before = copied;
+      pick(before);
+      setTimeout(() => pick(before), 50);
+    };
+    page.addEventListener("mouseup", up, true);
+    // (what is dragged from here is being moved, not selected)
+    page.addEventListener("dragstart", off, true);
+    return false;
+  };
+
+  // Pasting over the very selection whose making copied it would put it where it
+  // already is. What is meant is what the clipboard held before; when this page knows
+  // what that was, it goes in, and back on the clipboard for the next paste.
+  const pasteOver = (event) => {
+    const here = picked, { selection, doc } = view.state;
+    if (!here || !here.before || !editable || !event.clipboardData) return false;
+    if (here.view !== view || here.doc !== doc || here.from !== selection.from || here.to !== selection.to) return false;
+    if (event.clipboardData.getData("text/plain") !== here.text) return false;
+    event.preventDefault();
+    // back on the clipboard first, while there is still a selection for a copy to be of
+    handing = { ...here.before, done: false };
+    try { view.dom.ownerDocument.execCommand("copy"); } catch { /* the clipboard keeps the selection */ }
+    const back = handing.done;
+    handing = null;
+    copied = back ? here.before : { text: here.text, slice: selection.content() };
+    picked = null;
+    let slice = here.before.slice;
+    view.someProp("transformPasted", (change) => { slice = change(slice, view); });
+    view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
+    return true;
+  };
+  const handOver = (event) => {
+    if (!event.clipboardData) return false;
+    event.preventDefault();
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", handing.text);
+    try {
+      if (options.copy === "markdown") event.clipboardData.setData(SLICE, JSON.stringify({ text: handing.text, slice: handing.slice.toJSON() }));
+      else event.clipboardData.setData("text/html", view.serializeForClipboard(handing.slice).dom.innerHTML);
+    } catch { /* plain text is enough */ }
+    handing.done = true;
     return true;
   };
 
@@ -298,11 +401,12 @@ export function create(element, options = {}) {
       handleDOMEvents: {
         // a link is opened by the editor, never by the page going somewhere
         click(_view, event) { if (editable && event.target.closest && event.target.closest("a")) event.preventDefault(); return false; },
+        mousedown: picking,
         copy: copyOut(false),
         cut: copyOut(true),
         paste: pasteIn,
       },
-      clipboardTextSerializer: (slice) => fragmentMarkdown(slice.content, source),
+      clipboardTextSerializer: (slice) => sliceMarkdown(slice, source),
       clipboardTextParser(text, $context, plain) {
         if (plain || !text.trim()) {
           const lines = text.split(/\r?\n/).map((line) => schema.nodes.paragraph.create(null, line ? schema.text(line) : null));
@@ -323,7 +427,40 @@ export function create(element, options = {}) {
     },
   });
 
-  const plugins = [typingFor(without), corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), ...(noTable ? [] : [tableEditing()]), autolink, behaviour, names];
+  // A selection that begins with the first word of a list item and goes on past the
+  // item's first lines takes the item's marker with it, and a copy of it says so. A
+  // browser shows at most the markers of the items after as selected, never that one,
+  // and not every box of a to-do. What it leaves out is painted (see editor.css): as
+  // wide as the list is indented, and from where the letters of the line begin.
+  const measured = (item, indents) => {
+    try {
+      const dom = view.nodeDOM(item.from), list = dom.parentElement;
+      if (!indents.has(list)) indents.set(list, getComputedStyle(list).paddingLeft);
+      let style = `--md-indent: ${indents.get(list)}`;
+      if (item.first || item.last) {
+        const line = document.createRange();
+        line.selectNodeContents(dom.querySelector("p"));
+        const letters = line.getClientRects()[0];
+        if (letters) style += `; --md-lead: ${Math.max(0, letters.top - dom.getBoundingClientRect().top).toFixed(2)}px`;
+      }
+      return { style };
+    } catch { return {}; }
+  };
+  const markers = new Plugin({
+    props: {
+      decorations(state) {
+        const items = commands.itemsTaken(state);
+        if (!items.length) return null;
+        const indents = new Map();
+        return DecorationSet.create(state.doc, items.map((item) => Decoration.node(item.from, item.to, {
+          class: ["md-taken", item.first && "md-taken-first", item.last && "md-taken-last"].filter(Boolean).join(" "),
+          ...measured(item, indents),
+        })));
+      },
+    },
+  });
+
+  const plugins = [typingFor(without), corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), ...(noTable ? [] : [tableEditing()]), autolink, behaviour, names, markers];
 
   const stateFor = (markdown) => {
     const read = parseMarkdown(markdown || "", reading);
@@ -333,6 +470,9 @@ export function create(element, options = {}) {
   };
 
   element.classList.add("md-editor");
+  // (the browsers built on Chrome's engine show no marker of a list as selected)
+  element.classList.toggle("md-marks-unshown", /Chrom(e|ium)\//.test(navigator.userAgent));
+  if (options.copyOnSelect) watch(element.ownerDocument);
   const view = new EditorView(element, {
     state: stateFor(options.markdown),
     editable: () => editable,
@@ -375,7 +515,7 @@ export function create(element, options = {}) {
     },
     focus: () => view.focus(),
     hasFocus: () => view.hasFocus(),
-    destroy() { closeLinkBox(); view.destroy(); element.classList.remove("md-editor"); },
+    destroy() { closeLinkBox(); view.destroy(); element.classList.remove("md-editor", "md-marks-unshown"); },
   });
   return editor;
 }

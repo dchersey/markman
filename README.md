@@ -186,6 +186,8 @@ Click into the text and type. The document stays styled while you edit; the file
 
 Copying from the editor gives Markdown as well: whole blocks with their markers, part of a line with its emphasis and the targets of its links, and nothing but plain text on the clipboard. What you copy and paste back into Markman goes in exactly as it was.
 
+What is selected within one line is copied as its words, wherever the line is: a word of a list item comes without the item's marker, a word of a heading without its `#`. A selection that begins with the first word of a list item and goes on past its line takes the item's marker with it, as it does those of the items after: the marker is shown as selected, the first one too, and so are the boxes of to-dos.
+
 The Linux prototype shows the document without editing it for now, in the same colours.
 
 ### Autocorrect
@@ -204,6 +206,8 @@ BUt But               a typo written with a capital is matched exactly
 Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
 
 A program that embeds the editor can leave out what it has no use for: `without: ["todo", "table"]` (either or both). The keys of what is left out do nothing, what is typed or pasted as one stays words, and Markdown that writes one is read as its words and written back as it was.
+
+With `copyOnSelect: true` a selection made with the mouse is copied as it is made, with no key pressed, as in a terminal; one made with the keys is not. Pasting over the selection you have just made would then put it where it already is, so it puts in what was copied before it, and leaves that on the clipboard: copy, select what it is to replace, paste. The editor knows what was copied before only when it was copied in the same page, with the window in front ever since; after a copy made in another program, select what is to be replaced with the keys, or delete it first. The embedding page gives the colour of its selection as `--md-select`, for the markers the editor paints as selected.
 
 The editor itself (`editor/`, for programs that embed it) takes the list as its `corrections` option, and with an `onLearn` function learns from what was typed: **⌥⇧[** takes the last two words as a typo and its correction, **⌥⇧]** as two word endings, replaces them in the text and hands the list's new line to the function.
 

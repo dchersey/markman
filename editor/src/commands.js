@@ -319,6 +319,30 @@ export const underTodo = (state, dispatch) => {
 };
 
 /**
+ * The list items whose markers a selection takes with it, as `{ from, to, first, last }`.
+ * The item it begins in is one (`first`) when the selection begins with the item's
+ * first word and goes on past the item's first lines; so is every item after, whose
+ * marker the selection passes on the way to words of the item. `last`: the selection
+ * ends in the item's first lines.
+ */
+export function itemsTaken(state) {
+  const { selection } = state, { $from, from, to } = selection;
+  if (!(selection instanceof TextSelection) || selection.empty) return [];
+  const taken = [];
+  if (!$from.parentOffset && $from.depth >= 2 && $from.node(-1).type === n.list_item && $from.index(-1) === 0 && to > $from.end()) {
+    taken.push({ from: $from.before(-1), to: $from.after(-1), first: true, last: false });
+  }
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    // (pos + 2: where the words of the item begin)
+    if (node.type === n.list_item && from < pos + 2 && to > pos + 2) {
+      taken.push({ from: pos, to: pos + node.nodeSize, first: false, last: to <= pos + 1 + node.firstChild.nodeSize });
+    }
+    return !node.isTextblock;
+  });
+  return taken;
+}
+
+/**
  * What is pasted in a to-do's line or under it stays under the to-do: a list (or
  * anything else that is more than words for the line) is put under it whole, where
  * it would otherwise carry on the list the to-do is in.

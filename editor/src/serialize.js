@@ -269,6 +269,23 @@ export function fragmentMarkdown(fragment, source) {
   return out.join("\n\n");
 }
 
+/**
+ * A copied selection as Markdown. What lies within one line is its words, with their
+ * emphasis and the targets of their links, wherever the line is: in a list item, a
+ * quote, a heading; within a code block, the code as it was typed. More than a line
+ * is blocks, each with its marker.
+ */
+export function sliceMarkdown(slice, source) {
+  let content = slice.content, depth = 0;
+  while (content.childCount === 1 && depth < slice.openStart && depth < slice.openEnd) {
+    const node = content.firstChild;
+    if (node.isTextblock) return node.type.spec.code ? node.textContent : new Writer(source, { reuse: false }).inline(node.content);
+    content = node.content;
+    depth++;
+  }
+  return fragmentMarkdown(slice.content, source);
+}
+
 const endBlank = (text) => (text.endsWith("\n\n") ? text : text.endsWith("\n") ? text + "\n" : text + "\n\n");
 
 /**

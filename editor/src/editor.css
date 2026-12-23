@@ -2,7 +2,7 @@
 /* The editor's own rules: what editing needs, and the colours of headings, markers
    and links. A host sets these, anywhere above the editor:
      --md-heading (or --md-heading-1 … -4), --md-marker, --md-link, --md-quote,
-     --md-code, --md-rule, --md-done
+     --md-code, --md-rule, --md-done, --md-select
    Type, measure and spacing are the host's. */
 .md-editor { position: relative; }
 .md-editor .ProseMirror { white-space: pre-wrap; word-wrap: break-word; outline: none; min-height: 3em; }
@@ -24,6 +24,24 @@
 .md-editor ol ol ol ol ol ol { list-style-type: lower-roman; }
 .md-editor blockquote { color: var(--md-quote, inherit); border-left: 3px solid var(--md-marker, currentColor); }
 .md-editor code, .md-editor pre { color: var(--md-code, inherit); }
+
+/* The markers a selection takes with it (see itemsTaken). A browser shows as selected
+   the markers of the items after the first, or none at all, and the box of a to-do
+   only between the selection's first line and its last. What it leaves out is painted
+   here, in the colour a host gives its selection as --md-select, and as wide as the
+   list is indented. */
+.md-editor li.md-taken { position: relative; isolation: isolate; }
+.md-editor li.md-taken::before {
+  content: ""; position: absolute; z-index: -1; right: 100%; top: 0; width: var(--md-indent, 1.4em); height: 1.5em; height: 1lh;
+  pointer-events: none;
+}
+.md-editor li.md-taken-first::before,
+.md-editor li.md-taken-last[data-task]::before,
+.md-editor.md-marks-unshown li.md-taken::before { background: var(--md-select, Highlight); }
+/* (a browser that shows markers as selected paints the first line of a selection from
+   the top of its letters, and the last to their foot) */
+.md-editor:not(.md-marks-unshown) li.md-taken-first::before { top: var(--md-lead, 0px); height: 1.5em; height: calc(1lh - var(--md-lead, 0px)); }
+.md-editor:not(.md-marks-unshown) li.md-taken-last::before { height: 1.5em; height: calc(1lh - var(--md-lead, 0px)); }
 
 /* lists written without blank lines between their items */
 .md-editor [data-tight] > li > p, .md-editor [data-tight] > li > .md-item > p { margin-top: 0; margin-bottom: 0; }
