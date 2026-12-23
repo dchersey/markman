@@ -146,6 +146,9 @@ function imageView(options) {
  * copy. It is told "hold" as the mouse goes down, "copied" when the selection is on
  * the clipboard, and "paste" when Paste was asked for over that very selection: then
  * it is to put back what it holds and paste that, and the editor pastes nothing.
+ * `steps`: the text is what is written under a to-do that is somewhere else (a
+ * card's, say), so every to-do in it is a step: Enter in one makes the next step,
+ * where in a to-do that is under nothing it starts a line about that to-do.
  */
 export function create(element, options = {}) {
   const editor = {};
@@ -197,7 +200,10 @@ export function create(element, options = {}) {
   };
   const closeLinkBox = () => { if (linkBox) { const box = linkBox; linkBox = null; box.remove(); } };
 
-  const enter = noTable ? chainCommands(commands.lineToCode, commands.underTodo, commands.splitItem) : commands.enter;
+  const enter = chainCommands(
+    commands.lineToCode, ...(noTable ? [] : [commands.lineToTable, commands.tableEnter]),
+    commands.todoEnter(!!options.steps), commands.splitItem,
+  );
   const keys = { "Mod-k": editLink, Enter: enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
   for (const command of Object.values(mine)) for (const key of command.keys) keys[key] = command.run;
 

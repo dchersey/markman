@@ -299,17 +299,28 @@ export function inTodo($pos) {
   return !!item && !!item.node.attrs.task && $pos.depth === item.depth + 1 && $pos.parent.type === n.paragraph;
 }
 
+/** Whether an item is a step of another: its list is under another item's line. */
+function isStep($pos, item) {
+  return item.depth >= 4 && $pos.node(item.depth - 2).type === n.list_item;
+}
+
 /**
  * Enter in a to-do's line, or in a line under it: another line under the to-do, to
  * say more about it. What is written after a to-do is the to-do's until it is taken
  * out from under it (Shift-Tab). Enter in a line under it that is still empty makes
  * that line the next to-do; a to-do with no words yet is left as any empty item is.
+ *
+ * A to-do that is a step of another item (it is indented under that item's line) is
+ * not written about in this way: Enter in its line makes the next step, as Enter in
+ * a bullet makes the next bullet. With `steps`, every to-do is taken for a step: the
+ * text is what is written under a to-do somewhere else.
  */
-export const underTodo = (state, dispatch) => {
+export const todoEnter = (steps) => (state, dispatch) => {
   const { $from, $to } = state.selection;
   if (!inTodo($from) || !$from.sameParent($to)) return false;
-  if ($from.parent.content.size > 0) return splitBlock(state, dispatch);
   const item = ownItem($from);
+  if (item && (steps || isStep($from, item))) return false;
+  if ($from.parent.content.size > 0) return splitBlock(state, dispatch);
   if (item) return false;
   const around = itemAround($from), before = $from.before();
   const next = [{ type: n.list_item, attrs: { ...around.node.attrs, task: "open" } }];
@@ -317,6 +328,8 @@ export const underTodo = (state, dispatch) => {
   if (dispatch) dispatch(state.tr.split(before, 1, next).scrollIntoView());
   return true;
 };
+
+export const underTodo = todoEnter(false);
 
 /**
  * The list items whose markers a selection takes with it, as `{ from, to, first, last }`.
@@ -361,12 +374,23 @@ export function pastedUnderTodo(slice, state) {
   return new Slice(bare ? Fragment.from(n.bullet_list.create(null, slice.content)) : slice.content, 0, 0);
 }
 
-/** Enter in a list item: a new item. */
+/**
+ * Enter in a list item: a new item of its kind. An item with no words yet, the last
+ * of a list under another item, comes out a level, and is there what that item is
+ * (a to-do among to-dos).
+ */
 export const splitItem = (state, dispatch) => {
   // (a paragraph under an item's line is split as any paragraph is)
-  const item = ownItem(state.selection.$from);
+  const { $from } = state.selection, item = ownItem($from);
   if (!item) return false;
-  return splitListItem(n.list_item, { task: item.node.attrs.task ? "open" : null })(state, dispatch);
+  const split = splitListItem(n.list_item, { task: item.node.attrs.task ? "open" : null });
+  const over = item.depth >= 4 && $from.node(item.depth - 2);
+  if (!dispatch || $from.parent.content.size || !over || over.type !== n.list_item || !over.attrs.task) return split(state, dispatch);
+  return split(state, (tr) => {
+    const now = itemAround(tr.selection.$from);
+    if (now && !now.node.attrs.task) tr.setNodeMarkup(now.pos, null, { ...now.node.attrs, task: "open" });
+    dispatch(tr);
+  });
 };
 
 // The first item of a list that comes straight after another list goes under that

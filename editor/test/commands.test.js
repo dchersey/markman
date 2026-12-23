@@ -546,6 +546,31 @@ test("Enter in a bullet, a number, or a bullet under a to-do still makes the nex
   assert.equal(new Doc("- [ ] top\n  - sub\n").at("sub").run(c.enter).type("sub two").markdown, "- [ ] top\n  - sub\n  - sub two\n");
 });
 
+test("Enter in a to-do that is a step of another item makes the next step", () => {
+  // under a to-do
+  const steps = new Doc("- [!] card\n  - [ ] first step\n").at("first step").run(c.enter).type("second step");
+  assert.equal(steps.markdown, "- [!] card\n  - [ ] first step\n  - [ ] second step\n");
+  // under a bullet, and a step that is done is followed by an open one
+  const bullet = new Doc("- about it\n  - [x] first step\n").at("first step").run(c.enter).type("second step");
+  assert.equal(bullet.markdown, "- about it\n  - [x] first step\n  - [ ] second step\n");
+  // in the middle of its line, what follows the caret is the next step
+  assert.equal(new Doc("1. one\n   - [ ] this and that\n").at("this").run(c.enter).markdown, "1. one\n   - [ ] this\n   - [ ] and that\n");
+  // a step with no words yet is left as any empty item is: it comes out a level
+  const out = new Doc("- [ ] card\n  - [ ] step\n").at("step").run(c.enter).run(c.enter).type("next card");
+  assert.equal(out.markdown, "- [ ] card\n  - [ ] step\n- [ ] next card\n");
+  assert.equal(new Doc("- about it\n  - [ ] step\n").at("step").run(c.enter).run(c.enter).type("next").markdown, "- about it\n  - [ ] step\n- next\n");
+  // a line written under a step is split as any line is
+  const more = new Doc("- [ ] card\n  - [ ] step\n\n    more about it\n").at("more about it").run(c.enter).type("and more");
+  assert.equal(more.markdown, "- [ ] card\n  - [ ] step\n\n    more about it\n\n    and more\n");
+  // the to-do the steps are of is still written about
+  assert.equal(new Doc("- [ ] card\n  - [ ] step\n").at("card").run(c.enter).type("why").markdown, "- [ ] card\n\n  why\n  - [ ] step\n");
+
+  // where the whole text is what is under a to-do, every to-do is a step
+  const part = (state, dispatch) => c.todoEnter(true)(state, dispatch) || c.splitItem(state, dispatch);
+  assert.equal(new Doc("- [ ] first step\n").at("first step").run(part).type("second step").markdown, "- [ ] first step\n- [ ] second step\n");
+  assert.equal(new Doc("- [ ] step\n\n  about it\n").at("about it").run(part).type("more").markdown, "- [ ] step\n\n  about it\n\n  more\n");
+});
+
 test("what is pasted in a to-do or under it stays under the to-do", () => {
   const todos = "- [ ] buy milk\n- [ ] call home\n", at = () => new Doc(todos).at("buy milk");
   assert.equal(pasted(at(), "- one\n- two\n").markdown, "- [ ] buy milk\n  - one\n  - two\n- [ ] call home\n");
