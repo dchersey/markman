@@ -291,6 +291,13 @@ export const headingLess = (state, dispatch) => {
   return true;
 };
 
+/** Backspace before the first letter of a heading (or in one with none): it is text. */
+export const headingToText = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset || $from.parent.type !== n.heading) return false;
+  return setBlockType(n.paragraph)(state, dispatch);
+};
+
 // ── lists ─────────────────────────────────────────────────────────────────────────
 
 /** Whether the caret is in a to-do's own line or in a paragraph right under it. */

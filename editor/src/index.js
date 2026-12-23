@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The editor: Markdown in, the styled document to edit, Markdown out.
-import { AllSelection, EditorState, NodeSelection, Plugin } from "prosemirror-state";
+import { AllSelection, EditorState, NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { Fragment, Slice } from "prosemirror-model";
 import { baseKeymap, chainCommands } from "prosemirror-commands";
@@ -149,6 +149,9 @@ function imageView(options) {
  * `steps`: the text is what is written under a to-do that is somewhere else (a
  * card's, say), so every to-do in it is a step: Enter in one makes the next step,
  * where in a to-do that is under nothing it starts a line about that to-do.
+ * `headingFirst`: a document with nothing in it starts with the line of a top-level
+ * heading, to be written in or made something else (Backspace makes it text). While
+ * that line is empty and all there is, the Markdown is still nothing.
  */
 export function create(element, options = {}) {
   const editor = {};
@@ -204,7 +207,7 @@ export function create(element, options = {}) {
     commands.lineToCode, ...(noTable ? [] : [commands.lineToTable, commands.tableEnter]),
     commands.todoEnter(!!options.steps), commands.splitItem,
   );
-  const keys = { "Mod-k": editLink, Enter: enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace) };
+  const keys = { "Mod-k": editLink, Enter: enter, "Shift-Enter": commands.lineBreak, Backspace: chainCommands(undoInputRule, commands.tableBackspace, commands.headingToText) };
   for (const command of Object.values(mine)) for (const key of command.keys) keys[key] = command.run;
 
   // The last two words before the caret are a typo and its correction: the pair is
@@ -344,6 +347,69 @@ export function create(element, options = {}) {
     return false;
   };
 
+  // A selection being dragged follows the pointer wherever it goes. Over something
+  // else that holds words (a list beside the editor, say) a browser stops extending
+  // it and leaves it where the pointer last was inside: a few letters short of a
+  // line's beginning, when the pointer went out past it. And the first it hears of
+  // the pointer being outside at all, it may not act on. So while the pointer is
+  // outside, the selection ends at the place in the editor nearest to it: on the
+  // nearest line, at the side the pointer left by; at the beginning or the end of
+  // everything, with the pointer above or below it. A browser no longer extends a
+  // selection that was set for it, so from then on the rest of the drag is followed
+  // here too, back inside.
+  const following = (event) => {
+    if (event.button !== 0) return;
+    const page = view.dom.ownerDocument;
+    let taken = false;
+    const off = () => { page.removeEventListener("mousemove", move, true); page.removeEventListener("mouseup", off, true); page.removeEventListener("dragstart", off, true); };
+    const nearest = (e) => {
+      const { doc } = view.state, box = view.dom.getBoundingClientRect();
+      if (e.clientY < box.top) return Selection.atStart(doc).from;
+      if (e.clientY > box.bottom) return Selection.atEnd(doc).to;
+      const left = Math.min(Math.max(e.clientX, box.left + 1), box.right - 1);
+      let top = Math.min(Math.max(e.clientY, Math.max(box.top, 0) + 1), Math.min(box.bottom, page.defaultView.innerHeight) - 1);
+      // (between two blocks: the nearer of them)
+      const between = (y) => page.elementFromPoint(left, y) === view.dom;
+      if (between(top)) {
+        for (let by = 2; by <= 48; by += 2) {
+          if (top - by > box.top && !between(top - by)) { top -= by; break; }
+          if (top + by < box.bottom && !between(top + by)) { top += by; break; }
+        }
+      }
+      // (and well within its first or last line: at the very edge of a block a place is found less surely)
+      const block = page.elementFromPoint(left, top);
+      if (block && block !== view.dom && view.dom.contains(block)) {
+        const lines = block.getBoundingClientRect();
+        if (lines.height > 8) top = Math.min(Math.max(top, lines.top + 4), lines.bottom - 4);
+      }
+      const at = view.posAtCoords({ left, top });
+      return at ? at.pos : null;
+    };
+    const move = (e) => {
+      if (view.isDestroyed || !(e.buttons & 1)) return off();
+      const inside = !!e.target && view.dom.contains(e.target);
+      if (inside && !taken) return;
+      const dragged = page.getSelection();
+      if (!dragged || !dragged.anchorNode || !view.dom.contains(dragged.anchorNode) || !(view.state.selection instanceof TextSelection)) return;
+      let pos = null;
+      if (inside) {
+        const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+        if (at) pos = at.pos;
+      } else pos = nearest(e);
+      if (pos === null || pos === view.state.selection.head) return;
+      // (in the page's own selection, as the browser would have: the editor reads it from there)
+      try {
+        const { node, offset } = view.domAtPos(pos);
+        dragged.extend(node, offset);
+        taken = true;
+      } catch { /* the selection stays where the browser left it */ }
+    };
+    page.addEventListener("mousemove", move, true);
+    page.addEventListener("mouseup", off, true);
+    // (what is dragged from here is being moved, not selected)
+    page.addEventListener("dragstart", off, true);
+  };
+
   // Pasting over the very selection whose making copied it would put it where it
   // already is. What is meant is what the clipboard held before. A keeper has that,
   // whatever it was and wherever it was copied: it puts it back and pastes it. Without
@@ -437,7 +503,7 @@ export function create(element, options = {}) {
       handleDOMEvents: {
         // a link is opened by the editor, never by the page going somewhere
         click(_view, event) { if (editable && event.target.closest && event.target.closest("a")) event.preventDefault(); return false; },
-        mousedown: picking,
+        mousedown(_view, event) { following(event); return picking(_view, event); },
         copy: copyOut(false),
         cut: copyOut(true),
         paste: pasteIn,
@@ -498,11 +564,15 @@ export function create(element, options = {}) {
 
   const plugins = [typingFor(without), corrections(() => listed), keymap(keys), keymap(baseKeymap), history(), gapCursor(), ...(noTable ? [] : [tableEditing()]), autolink, behaviour, names, markers];
 
+  // (`headingFirst`) nothing but the line of a heading, with nothing in it yet
+  const onlyHeading = (doc) => doc.childCount === 1 && doc.firstChild.type === schema.nodes.heading && doc.firstChild.content.size === 0;
+  const nothing = (doc) => doc.childCount === 1 && doc.firstChild.type === schema.nodes.paragraph && doc.firstChild.content.size === 0;
   const stateFor = (markdown) => {
     const read = parseMarkdown(markdown || "", reading);
     source = read.source;
-    saved = read.doc;
-    return EditorState.create({ doc: read.doc, plugins });
+    const doc = options.headingFirst && nothing(read.doc) ? schema.node("doc", null, [schema.nodes.heading.create({ level: 1 })]) : read.doc;
+    saved = doc;
+    return EditorState.create({ doc, plugins });
   };
 
   element.classList.add("md-editor");
@@ -525,6 +595,7 @@ export function create(element, options = {}) {
     view,
     /** The document as Markdown; what was not edited is exactly as it was read. */
     getMarkdown() {
+      if (options.headingFirst && onlyHeading(view.state.doc)) return "";
       const written = serializeDoc(view.state.doc, source);
       source = written.source;
       return written.text;

@@ -620,3 +620,24 @@ test("a selection takes the markers of the items it passes, and of the one it be
   const doc = new Doc(list).at("one", "three");
   assert.equal(fragmentMarkdown(doc.state.selection.content().content, doc.source), "- one\n- two\n  - under two\n- three");
 });
+
+test("Backspace before the first letter of a heading makes it text; a heading under a to-do is read and written", () => {
+  const start = (doc, text) => { doc.at(text); const at = doc.state.selection.from - text.length; doc.state = doc.state.apply(doc.state.tr.setSelection(TextSelection.create(doc.state.doc, at))); return doc; };
+  assert.equal(start(new Doc("# Title\n\ntext\n"), "Title").run(c.headingToText).markdown, "Title\n\ntext\n");
+  assert.equal(start(new Doc("before\n\n### Deep\n"), "Deep").run(c.headingToText).markdown, "before\n\nDeep\n");
+  // anywhere else in it, and in text, the key is not this command's
+  const inside = new Doc("# Title\n").at("Tit");
+  assert.equal(c.headingToText(inside.state), false);
+  assert.equal(c.headingToText(start(new Doc("plain\n"), "plain").state), false);
+  // a heading with no words yet is one all the same
+  const empty = new Doc("text\n");
+  empty.state = empty.state.apply(empty.state.tr.setBlockType(1, 1, empty.state.schema.nodes.heading, { level: 1 }).delete(1, 5));
+  assert.equal(empty.state.doc.firstChild.type.name, "heading");
+  empty.run(c.headingToText);
+  assert.equal(empty.state.doc.firstChild.type.name, "paragraph");
+
+  // what is under a to-do can begin with a heading
+  const under = "- [ ] the card\n\n  # About it\n\n  and more\n- [ ] next\n";
+  assert.equal(new Doc(under).at("more").type("!").markdown, under.replace("more", "more!"));
+  assert.equal(new Doc(under).at("About it").type("!").markdown, under.replace("About it", "About it!"));
+});
