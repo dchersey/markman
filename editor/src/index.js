@@ -41,6 +41,13 @@ const watch = (page) => {
   page.addEventListener("cut", forget, true);
 };
 
+/**
+ * For a page that puts something on the clipboard itself, in a way no editor sees (not
+ * a copy made by the person in the page): what the editors remember of the clipboard
+ * is forgotten.
+ */
+export function clipboardChanged() { copied = null; picked = null; }
+
 const slug = (text) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-") || "section";
 
 /** The commands a host can run by name (its menus), with the keys that run them here. */
