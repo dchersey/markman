@@ -11,6 +11,7 @@ struct Options {
     var validateOnly = false
     var reloadTest = false
     var editTest = false
+    var clipboardTest = false
     static func parse() throws -> Options {
         var result = Options()
         var args = Array(CommandLine.arguments.dropFirst())
@@ -30,6 +31,7 @@ struct Options {
             }
             if !positional && arg == "--reload-test" { result.reloadTest = true; continue }
             if !positional && arg == "--edit-test" { result.editTest = true; continue }
+            if !positional && arg == "--clipboard-test" { result.clipboardTest = true; continue }
             if !positional && arg == "--validate-only" { result.validateOnly = true; continue }
             if !positional && arg == "--smoke-test" { result.smokeTest = true; continue }
             if !positional && ["--theme", "--css"].contains(arg) {
@@ -376,6 +378,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             Task { @MainActor in
                 do { try await checkEditing(); exit(0) }
                 catch { print("Editing check failed: \(error)"); exit(1) }
+            }
+            return
+        }
+        if options.clipboardTest {
+            Task { @MainActor in
+                do { try await checkClipboard(); exit(0) }
+                catch { print("Clipboard check failed: \(error)"); exit(1) }
             }
             return
         }

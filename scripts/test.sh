@@ -37,6 +37,8 @@ CLANG_MODULE_CACHE_PATH="$ROOT/.build/clang-cache" swiftc -parse-as-library   So
 # Each must say that it passed: an early exit is not a pass.
 said="$("$BIN" --reload-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native automatic reload passed"* ]]
 said="$("$BIN" --edit-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native editing passed"* ]]
+# "$BIN" --clipboard-test checks copying by selecting and Paste over the selection. It
+# uses the real clipboard (and puts back what it held), so it is run by hand.
 "$BIN" --smoke-test --theme light tests/fixtures/rendering.md
 "$BIN" --smoke-test --theme dark tests/fixtures/rendering.md
 printf 'All checks passed. Screenshot: /tmp/markman-smoke.png\n'
