@@ -133,8 +133,12 @@ function imageView(options) {
  * list of typos, corrected as they are typed: see correct.js) and `onLearn(learned)`
  * (with it, Option+Shift+[ learns the last two words typed as a typo and its
  * correction, and Option+Shift+] as word endings; it is given the list's new line,
- * or `{ error }`) and `copyOnSelect` (a selection made with the mouse is copied as it
- * is made, with no key pressed).
+ * or `{ error }`), `copyOnSelect` (a selection made with the mouse is copied as it
+ * is made, with no key pressed) and, with that, `clipboardKeeper(what)`: a program
+ * around the page that can read the clipboard, and keeps what it held before such a
+ * copy. It is told "hold" as the mouse goes down, "copied" when the selection is on
+ * the clipboard, and "paste" when Paste was asked for over that very selection: then
+ * it is to put back what it holds and paste that, and the editor pastes nothing.
  */
 export function create(element, options = {}) {
   const editor = {};
@@ -292,6 +296,7 @@ export function create(element, options = {}) {
   // With `copyOnSelect`, a selection made with the mouse is copied as it is made:
   // the same copy a key makes, so the clipboard gets what Copy would give it.
   // `before` is what the clipboard held when the button was let go.
+  const keeper = options.copyOnSelect && typeof options.clipboardKeeper === "function" ? options.clipboardKeeper : null;
   const pick = (before) => {
     if (view.isDestroyed) return;
     const { selection, doc } = view.state;
@@ -301,11 +306,15 @@ export function create(element, options = {}) {
     copied = null;
     let done = false;
     try { done = view.dom.ownerDocument.execCommand("copy"); } catch { done = false; }
-    if (copied) picked = { view, doc, from: selection.from, to: selection.to, text: copied.text, before };
-    else if (!done) copied = held;
+    if (copied) {
+      picked = { view, doc, from: selection.from, to: selection.to, text: copied.text, before };
+      if (keeper) keeper("copied");
+    } else if (!done) copied = held;
   };
   const picking = (_view, event) => {
     if (!options.copyOnSelect || event.button !== 0) return false;
+    // (the clipboard as it is now, before a selection can replace it)
+    if (keeper) keeper("hold");
     const page = view.dom.ownerDocument;
     const off = () => { page.removeEventListener("mouseup", up, true); page.removeEventListener("dragstart", off, true); };
     const up = () => {
@@ -323,13 +332,23 @@ export function create(element, options = {}) {
   };
 
   // Pasting over the very selection whose making copied it would put it where it
-  // already is. What is meant is what the clipboard held before; when this page knows
-  // what that was, it goes in, and back on the clipboard for the next paste.
+  // already is. What is meant is what the clipboard held before. A keeper has that,
+  // whatever it was and wherever it was copied: it puts it back and pastes it. Without
+  // one, this page may know what it was: then it goes in, and back on the clipboard
+  // for the next paste.
   const pasteOver = (event) => {
     const here = picked, { selection, doc } = view.state;
-    if (!here || !here.before || !editable || !event.clipboardData) return false;
+    if (!here || !editable || !event.clipboardData) return false;
     if (here.view !== view || here.doc !== doc || here.from !== selection.from || here.to !== selection.to) return false;
     if (event.clipboardData.getData("text/plain") !== here.text) return false;
+    if (keeper) {
+      event.preventDefault();
+      picked = null;
+      copied = null;
+      keeper("paste");
+      return true;
+    }
+    if (!here.before) return false;
     event.preventDefault();
     // back on the clipboard first, while there is still a selection for a copy to be of
     handing = { ...here.before, done: false };

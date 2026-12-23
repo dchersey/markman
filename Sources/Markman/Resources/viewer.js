@@ -384,6 +384,7 @@ window.markmanToast = (text) => {
 // save, says that it was saved, and runs the commands of its menus.
 
 const tell = (message) => window.webkit?.messageHandlers?.markman?.postMessage(message);
+const keeper = window.webkit?.messageHandlers?.clipboard;
 let dirty = false;
 
 // HTML written in the document is shown, cleaned, and never run.
@@ -399,6 +400,8 @@ const editMarkdown = (markdown) => {
   if (editor) editor.setMarkdown(markdown);
   else editor = MarkdownEditor.create(document.getElementById('content'), {
     markdown, rawHtml, editable: true, copy: 'markdown', corrections,
+    // what the mouse selects is copied; the shell keeps what the clipboard held before
+    copyOnSelect: true, clipboardKeeper: keeper && ((what) => keeper.postMessage(what)),
     onChange: changed,
     onOpenLink: (href) => tell({ open: new URL(href, document.baseURI).href }),
   });

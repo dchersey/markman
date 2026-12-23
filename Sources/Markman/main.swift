@@ -134,6 +134,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         config.setURLSchemeHandler(LocalImageHandler(), forURLScheme:"markman-local")
         let messages = PageMessages()
         config.userContentController.add(messages, name:"markman")
+        config.userContentController.add(ClipboardKeeper.shared, name:ClipboardKeeper.name)
         // Only our bundled scripts execute; Markdown HTML is sanitized before insertion.
         for name in ["marked.js", "purify.js", "editor.js", "viewer.js"] {
             config.userContentController.addUserScript(WKUserScript(source:resource(name), injectionTime:.atDocumentEnd, forMainFrameOnly:true))
@@ -479,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         edit.addItem(.separator())
         add(edit,"Cut",#selector(NSText.cut(_:)),"x")
         add(edit,"Copy",#selector(NSText.copy(_:)),"c")
-        add(edit,"Paste",#selector(NSText.paste(_:)),"v")
+        add(edit,"Paste",#selector(ClipboardKeeper.pasteAsked(_:)),"v",target:ClipboardKeeper.shared)
         add(edit,"Paste and Match Style",#selector(NSTextView.pasteAsPlainText(_:)),"v",with:[.command,.option,.shift])
         add(edit,"Select All",#selector(NSText.selectAll(_:)),"a")
         let format = menu("Format")
