@@ -333,7 +333,7 @@ test("a to-do in a list with empty lines between its items has its box, not the 
 });
 
 test("Enter twice after a to-do starts another, open", () => {
-  assert.equal(new Doc("- [x] done\n").at("done").run(c.enter).run(c.enter).type("next").markdown, "- [x] done\n- [ ] next\n");
+  assert.equal(new Doc("- [/] doing\n").at("doing").run(c.enter).run(c.enter).type("next").markdown, "- [/] doing\n- [ ] next\n");
 });
 
 test("a to-do box toggles, and can be dropped", () => {
@@ -581,9 +581,9 @@ test("Enter in a to-do starts a line under it, not another to-do", () => {
 });
 
 test("under a to-do, Enter in an empty line makes the next to-do, and Shift-Tab takes a line out", () => {
-  const doc = new Doc("- [x] buy milk\n- [ ] call home\n").at("buy milk").run(c.enter).run(c.enter).type("feed cat");
+  const doc = new Doc("- [!] buy milk\n- [ ] call home\n").at("buy milk").run(c.enter).run(c.enter).type("feed cat");
   // (the next to-do is an open one, whatever the one before it is)
-  assert.equal(doc.markdown, "- [x] buy milk\n- [ ] feed cat\n- [ ] call home\n");
+  assert.equal(doc.markdown, "- [!] buy milk\n- [ ] feed cat\n- [ ] call home\n");
   // an empty line between two lines under a to-do: what follows goes with the new one
   const middle = new Doc("- [ ] a\n\n  one\n\n  two\n").at("one").run(c.enter).run(c.enter);
   assert.equal(middle.type("b").markdown, "- [ ] a\n\n  one\n- [ ] b\n\n  two\n");
@@ -621,6 +621,24 @@ test("Enter in a to-do that is a step of another item makes the next step", () =
   const part = (state, dispatch) => c.todoEnter(true)(state, dispatch) || c.splitItem(state, dispatch);
   assert.equal(new Doc("- [ ] first step\n").at("first step").run(part).type("second step").markdown, "- [ ] first step\n- [ ] second step\n");
   assert.equal(new Doc("- [ ] step\n\n  about it\n").at("about it").run(part).type("more").markdown, "- [ ] step\n\n  about it\n\n  more\n");
+});
+
+test("Enter in a to-do that is done makes the next to-do", () => {
+  const done = new Doc("- [ ] buy milk\n- [x] call home\n").at("call home").run(c.enter).type("write back");
+  assert.equal(done.markdown, "- [ ] buy milk\n- [x] call home\n- [ ] write back\n");
+  // between two others, and the next one is open whatever follows
+  assert.equal(new Doc("- [x] one\n- [x] three\n").at("one").run(c.enter).type("two").markdown, "- [x] one\n- [ ] two\n- [x] three\n");
+  // what was written under the done one stays under it
+  const kept = new Doc("- [x] call home\n\n  they were out\n  - [x] try the mobile\n- [ ] after\n").at("call home").run(c.enter).type("write back");
+  assert.equal(kept.markdown, "- [x] call home\n\n  they were out\n  - [x] try the mobile\n- [ ] write back\n- [ ] after\n");
+  // in the middle of its line, what follows the caret is the next to-do
+  assert.equal(new Doc("- [x] this and that\n").at("this").run(c.enter).markdown, "- [x] this\n- [ ] and that\n");
+  // a line under a done to-do is still the done one's
+  const under = new Doc("- [x] call home\n\n  they were out\n").at("they were out").run(c.enter).type("twice");
+  assert.equal(under.markdown, "- [x] call home\n\n  they were out\n\n  twice\n");
+  // a to-do that is not done is written about, as before: open, and planned
+  assert.equal(new Doc("- [ ] call home\n").at("call home").run(c.enter).type("why").markdown, "- [ ] call home\n\n  why\n");
+  assert.equal(new Doc("- [!] call home\n").at("call home").run(c.enter).type("why").markdown, "- [!] call home\n\n  why\n");
 });
 
 test("what is pasted in a to-do or under it stays under the to-do", () => {

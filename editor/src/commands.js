@@ -412,12 +412,26 @@ function isStep($pos, item) {
  * not written about in this way: Enter in its line makes the next step, as Enter in
  * a bullet makes the next bullet. With `steps`, every to-do is taken for a step: the
  * text is what is written under a to-do somewhere else.
+ *
+ * Nor is a to-do that is done: there is no more to say about it, so Enter in its
+ * line makes the next to-do. At the end of its line that one comes after all that
+ * is under the done one, which keeps what was written about it.
  */
 export const todoEnter = (steps) => (state, dispatch) => {
   const { $from, $to } = state.selection;
   if (!inTodo($from) || !$from.sameParent($to)) return false;
   const item = ownItem($from);
   if (item && (steps || isStep($from, item))) return false;
+  if (item && item.node.attrs.task === "done" && $from.parent.content.size > 0) {
+    // (in the middle of its line, or with nothing under it, it is split as any item is)
+    if ($from.parentOffset < $from.parent.content.size || item.node.childCount === 1) return false;
+    if (dispatch) {
+      const at = item.pos + item.node.nodeSize;
+      const tr = state.tr.insert(at, n.list_item.create({ ...item.node.attrs, task: "open" }, n.paragraph.create()));
+      dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 2)).scrollIntoView());
+    }
+    return true;
+  }
   if ($from.parent.content.size > 0) return splitBlock(state, dispatch);
   if (item) return false;
   const around = itemAround($from), before = $from.before();
