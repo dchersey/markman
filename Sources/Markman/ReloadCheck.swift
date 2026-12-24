@@ -46,6 +46,10 @@ func checkEditing() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at:directory, withIntermediateDirectories:true)
     defer { try? FileManager.default.removeItem(at:directory) }
+    // (the check has a list of typos of its own, and leaves the real one alone)
+    Typos.shared.folder = directory.appendingPathComponent("autocorrect")
+    try FileManager.default.createDirectory(at:Typos.shared.folder, withIntermediateDirectories:true)
+    try "teh the\n".write(to:Typos.shared.list, atomically:true, encoding:.utf8)
     let file = directory.appendingPathComponent("edit-check.md")
     let before = "# Title\n\n*   odd   bullet\n*   second\n\nA paragraph to edit.\n\n| a|b |\n|-|-|\n|1|2|\n\n__kept__ as written\n"
     try before.write(to:file, atomically:true, encoding:.utf8)
@@ -139,5 +143,42 @@ func checkEditing() async throws {
     ordinary.close()
     try await Task.sleep(for:.milliseconds(500))
     guard heard.count == 1 else { throw Failure("Editing: the closing of an ordinary document was announced (\(heard.count) heard)") }
-    print("Native editing passed: copy gives Markdown, edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced.")
+    // A typo learned from the last two words typed (Option+Shift+[): the correction
+    // takes their place, the list has the line, and it is corrected from then on.
+    let learning = directory.appendingPathComponent("learning.md")
+    try "cluade claude\n".write(to:learning, atomically:true, encoding:.utf8)
+    let learner = try DocumentWindow(file:learning, options:Options())
+    learner.showWindow(nil)
+    defer { learner.close() }
+    func js3(_ script: String) async -> Any? { try? await learner.web.evaluateJavaScript(script) }
+    try await wait("the document to learn in to show") {
+        guard learner.ready else { return false }
+        return (await js3("window.markman.markdown()")) as? String == "cluade claude\n"
+    }
+    // (the key as the keyboard sends it: the bracket's code, with Option and Shift)
+    let press = """
+    (() => { const view = window.markman.editor.view, Selection = view.state.selection.constructor;
+      view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
+      const key = new KeyboardEvent("keydown", { key: "”", code: "BracketLeft", altKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      Object.defineProperty(key, "keyCode", { get: () => 219 });
+      view.dom.dispatchEvent(key); return window.markman.markdown(); })()
+    """
+    guard (await js3(press)) as? String == "claude\n" else { throw Failure("Editing: the learning key did not put the correction in") }
+    try await wait("the list to learn the typo") { Typos.shared.read() == "teh the\ncluade claude\n" }
+    try await wait("the learning to be said") { (await js3("document.getElementById('markman-toast')?.textContent")) as? String == "Learned: cluade is claude" }
+    // another open document corrects it now: a space after the typo
+    let typed = """
+    (() => { const view = window.markman.editor.view, Selection = view.state.selection.constructor;
+      view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
+      const type = (text) => { const { from, to } = view.state.selection;
+        if (!view.someProp("handleTextInput", (f) => f(view, from, to, text))) view.dispatch(view.state.tr.insertText(text, from, to)); };
+      type(" cluade"); type(" "); return window.markman.markdown(); })()
+    """
+    try await Task.sleep(for:.milliseconds(300))
+    guard let after = (await js(typed)) as? String, after.hasSuffix(" claude \n") else { throw Failure("Editing: a document that was open did not correct the learned typo") }
+    // with nothing to learn from, the key says what it wants and the list stays
+    _ = await js3(press)
+    try await wait("the key to say there is nothing to learn") { ((await js3("document.getElementById('markman-toast')?.textContent")) as? String)?.contains("Type the typo") == true }
+    guard Typos.shared.read() == "teh the\ncluade claude\n" else { throw Failure("Editing: the list changed with nothing to learn") }
+    print("Native editing passed: copy gives Markdown, edit, unsaved mark, save leaves other blocks as written, no self-reload, outside change reloads; a handed-over copy saves on close and the close is announced; a typo is learned from the last two words, and corrected from then on.")
 }

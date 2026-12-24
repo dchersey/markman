@@ -175,6 +175,7 @@ Click into the text and type. The document stays styled while you edit; the file
 | **⌘K** | Make, change or remove a link |
 | **⌘↩** / **⇧⌘↩** | In a table: a row below / a column to the right. Backspace in a row or column whose cells are all empty removes it. |
 | **⇧↩** | A line break inside a paragraph |
+| **⌥⇧[** / **⌥⇧]** | Learn a typo from the last two words typed; from two word endings (see Autocorrect) |
 
 - Numbered lists number themselves: insert, remove or move an item and the rest follow.
 - Markdown typed by hand still works: `# `, `- `, `1. `, `[] `, `> `, three backticks, `**bold**`, and a line like `| a | b |` followed by Return makes a table.
@@ -209,6 +210,10 @@ BUt But               a typo written with a capital is matched exactly
 
 Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
 
+The list learns from what you type. After a typo and its correction, **⌥⇧[** takes the last two words as the pair (`cluade claude`): the correction takes their place in the text, the list gets the line in place of any it had for that typo, and every open document corrects it from then on. **⌥⇧]** takes the two words as word endings (`tino tion` is learned as `-tino -tion`). Two words that differ only in their capitals (`BUt But`) are learned as written and matched exactly. A list that does not exist yet is made.
+
+Where another program keeps the list (one that shares it between machines, say) it can do the learning: if `~/.config/autocorrect/learn` is a program, Markman runs it with the typo, the line and, for a typo that is matched exactly, the word `cased`, and leaves the file to it.
+
 A program that embeds the editor can leave out what it has no use for: `without: ["todo", "table"]` (either or both). The keys of what is left out do nothing, what is typed or pasted as one stays words, and Markdown that writes one is read as its words and written back as it was.
 
 A program that shows only what is written under one to-do (a card's text, say) passes `steps: true`: every to-do in that text is then a step, and ↩ in one makes the next.
@@ -217,7 +222,7 @@ With `headingFirst: true` a document with nothing in it starts with the line of 
 
 With `copyOnSelect: true` a selection made with the mouse is copied as it is made, with no key pressed, as in a terminal; one made with the keys is not. Pasting over the selection you have just made would then put it where it already is, so it puts in what was copied before it, and leaves that on the clipboard: copy, select what it is to replace, paste. By itself the editor knows what was copied before only when it was copied in the same page, with the window in front ever since. (A page that writes to the clipboard itself, from a button say, calls `MarkdownEditor.clipboardChanged()` when it does.) A program around the page that can read the clipboard does better: given as `clipboardKeeper`, a function, it is told `"hold"` as the mouse goes down in the editor, `"copied"` when the selection is on the clipboard, and `"paste"` when Paste was asked for over that very selection; it is then to put back what the clipboard held at `"hold"` and paste it, and the editor pastes nothing (`Sources/Markman/ClipboardKeeper.swift` is Markman's). The embedding page gives the colour of its selection as `--md-select`, for the markers the editor paints as selected.
 
-The editor itself (`editor/`, for programs that embed it) takes the list as its `corrections` option, and with an `onLearn` function learns from what was typed: **⌥⇧[** takes the last two words as a typo and its correction, **⌥⇧]** as two word endings, replaces them in the text and hands the list's new line to the function.
+The editor itself (`editor/`, for programs that embed it) takes the list as its `corrections` option, and with an `onLearn` function has the two learning keys: it replaces the words in the text and hands the list's new line to the function (`{ key, line, cased }`, or `{ error }` with words for the person typing when there was nothing to learn from).
 
 ### Working copies from other programs
 

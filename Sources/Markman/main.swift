@@ -81,8 +81,9 @@ final class LocalImageHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-/// What the page tells the window: whether there are unsaved changes, and which
-/// link was clicked. Held weakly, so a closed window is let go.
+/// What the page tells the window: whether there are unsaved changes, which link
+/// was clicked, and a typo learned from what was typed. Held weakly, so a closed
+/// window is let go.
 @MainActor
 final class PageMessages: NSObject, WKScriptMessageHandler {
     weak var window: DocumentWindow?
@@ -90,6 +91,7 @@ final class PageMessages: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String:Any] else { return }
         if let dirty = body["dirty"] as? Bool { window?.setDirty(dirty) }
         if let open = body["open"] as? String, let url = URL(string:open) { window?.follow(url) }
+        if let learned = body["learn"] as? [String:Any] { window?.learn(learned) }
     }
 }
 
@@ -152,6 +154,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         super.init(window:window)
         window.delegate = self
         messages.window = self
+        Self.open.add(self)
         watcher = DocumentWatcher(file:file, initialText:markdown) { [weak self] text in
             guard let self, self.markdown != text else { return }
             if self.dirty { self.changedOutside(text); return }
@@ -187,7 +190,7 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
     }
     func render() {
         // The list of typos to correct while typing, if there is one (README, "Autocorrect").
-        let list = (try? String(contentsOf:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/autocorrect/words"), encoding:.utf8)) ?? ""
+        let list = Typos.shared.read()
         web.callAsyncJavaScript("window.markman.corrections?.(list); window.renderMarkdown(markdown)", arguments:["markdown":markdown, "list":list], in:nil, in:.page) { [weak self] result in
             guard let self else { return }
             if case .failure(let error) = result { self.show(error); if self.options.smokeTest { exit(1) } }
@@ -200,6 +203,31 @@ final class DocumentWindow: NSWindowController, WKNavigationDelegate, NSWindowDe
         }
     }
     /// Tells whoever handed the file over that it is no longer open here.
+    /// Every document that is open (held weakly).
+    static let open = NSHashTable<DocumentWindow>.weakObjects()
+    /// A typo and its correction, learned in the editor from the last two words typed
+    /// (⌥⇧[, or ⌥⇧] for two word endings): the list gets the line, and every open
+    /// document corrects from the list as it then is.
+    func learn(_ learned: [String:Any]) {
+        guard let key = learned["key"] as? String, let line = learned["line"] as? String else { return }
+        let cased = learned["cased"] as? Bool ?? false
+        let kept = Typos.shared
+        // (the list may be another program's to keep, and that can take a moment)
+        Task.detached {
+            let done = kept.learn(key:key, line:line, cased:cased)
+            let list = kept.read()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                let pair = line.split(separator:" ")
+                let said = done && pair.count == 2 ? "Learned: \(pair[0]) is \(pair[1])" : "The list of typos could not be changed."
+                self.web.callAsyncJavaScript("window.markmanToast(text)", arguments:["text":said], in:nil, in:.page)
+                guard done else { return }
+                for document in DocumentWindow.open.allObjects {
+                    document.web.callAsyncJavaScript("window.markman.corrections?.(list)", arguments:["list":list], in:nil, in:.page)
+                }
+            }
+        }
+    }
     func announceClosed() {
         guard autosave, let handle else { return }
         DistributedNotificationCenter.default().postNotificationName(Self.closedNote, object:handle, userInfo:nil, deliverImmediately:true)

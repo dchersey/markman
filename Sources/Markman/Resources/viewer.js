@@ -402,6 +402,9 @@ const editMarkdown = (markdown) => {
     markdown, rawHtml, editable: true, copy: 'markdown', corrections,
     // what the mouse selects is copied; the shell keeps what the clipboard held before
     copyOnSelect: true, clipboardKeeper: keeper && ((what) => keeper.postMessage(what)),
+    // ⌥⇧[ and ⌥⇧]: the last two words typed are a typo and its correction (or two
+    // word endings). The editor has put the correction in; the shell has the list learn it.
+    onLearn: (learned) => (learned.error ? window.markmanToast(learned.error) : tell({ learn: { key: learned.key, line: learned.line, cased: learned.cased } })),
     onChange: changed,
     onOpenLink: (href) => tell({ open: new URL(href, document.baseURI).href }),
   });
