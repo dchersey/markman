@@ -206,6 +206,58 @@ test("text becomes a heading at the level of the one above, and grows and shrink
   assert.equal(new Doc("text\n").at("text").run(c.headingMore).markdown, "## text\n");
 });
 
+test("a line that is no heading becomes one with either key, a level under the title", () => {
+  // (the title's level is not where a line starts: once more for that)
+  assert.equal(new Doc("# Title\n\ntext\n").at("text").run(c.headingMore).markdown, "# Title\n\n## text\n");
+  assert.equal(new Doc("# Title\n\ntext\n").at("text").run(c.headingMore).run(c.headingMore).markdown, "# Title\n\n# text\n");
+  assert.equal(new Doc("text\n").at("text").run(c.headingLess).markdown, "## text\n");
+  assert.equal(new Doc("### Above\n\ntext\n").at("text").run(c.headingLess).markdown, "### Above\n\n### text\n");
+  assert.equal(new Doc("text\n").at("text").run(c.headingLess).run(c.headingLess).markdown, "### text\n");
+});
+
+test("a bullet, a number or a to-do becomes a heading, out of its list", () => {
+  const list = "# Title\n\n- Level 1\n  - one\n  - two\n- Level 2\n  - three\n- Level 3\n  - four\n";
+  const doc = new Doc(list).at("Level 1").run(c.headingMore);
+  // what was under it is under the heading; the lists that meet are one
+  assert.equal(doc.markdown, "# Title\n\n## Level 1\n\n- one\n- two\n- Level 2\n  - three\n- Level 3\n  - four\n");
+  // the caret is where it was in the words; one undo takes it back
+  assert.equal(doc.state.selection.$from.parent.textContent, "Level 1");
+  assert.equal(doc.state.selection.$from.parentOffset, 7);
+  assert.equal(doc.run(undo).markdown, list);
+  // the next one is at the level of the heading above it; the list is parted around it
+  doc.at("Level 1").run(c.headingMore).at("Level 2").run(c.headingLess);
+  assert.equal(doc.markdown, "# Title\n\n## Level 1\n\n- one\n- two\n\n## Level 2\n\n- three\n- Level 3\n  - four\n");
+  assert.equal(doc.run(c.headingLess).markdown.split("\n")[7], "### Level 2");
+  // a number and a to-do; the numbers go on where the list was parted
+  assert.equal(new Doc("1. a\n2. b\n3. c\n").at("b").run(c.headingMore).markdown, "1. a\n\n## b\n\n3. c\n");
+  assert.equal(new Doc("- [ ] a\n- [x] b\n").at("b").run(c.headingMore).markdown, "- [ ] a\n\n## b\n");
+  assert.equal(new Doc("> - said\n").at("said").run(c.headingMore).markdown, "> ## said\n");
+});
+
+test("an item indented under another comes all the way out, a level further down", () => {
+  const list = "- Top\n  - Level 1\n    - one\n  - Level 2\n    - two\n\n  text under Top\n- Next\n";
+  const doc = new Doc(list).at("Level 1").run(c.headingMore);
+  assert.equal(doc.markdown, "- Top\n\n## Level 1\n\n- one\n- Level 2\n  - two\n\ntext under Top\n\n- Next\n");
+  assert.equal(doc.state.selection.$from.parent.textContent, "Level 1");
+  assert.equal(doc.state.selection.$from.parentOffset, 7);
+  // under a heading of the second level, an indented item is of the third
+  assert.equal(new Doc("## Part\n\n- a\n  - b\n").at("b").run(c.headingMore).markdown, "## Part\n\n- a\n\n### b\n");
+  // the last of the items under another
+  assert.equal(new Doc("- a\n  - b\n  - c\n- d\n").at("c").run(c.headingLess).markdown, "- a\n  - b\n\n## c\n\n- d\n");
+  // text under an item's line stays under the item
+  assert.equal(new Doc("- [ ] card\n\n  about it\n").at("about").run(c.headingMore).markdown, "- [ ] card\n\n  ## about it\n");
+});
+
+test("the items of a selection become headings together, the outermost of them", () => {
+  const list = "# Title\n\n- Level 1\n  - one\n- Level 2\n  - two\n- Level 3\n  - three\n";
+  const doc = new Doc(list).at("Level 1", "three").run(c.headingMore);
+  assert.equal(doc.markdown, "# Title\n\n## Level 1\n\n- one\n\n## Level 2\n\n- two\n\n## Level 3\n\n- three\n");
+  // the selection is what it was: the same keys go on with all of them
+  assert.equal(doc.run(c.headingLess).markdown, "# Title\n\n### Level 1\n\n- one\n\n### Level 2\n\n- two\n\n### Level 3\n\n- three\n");
+  // a selection that begins further in: the outermost item it touches
+  assert.equal(new Doc("- a\n  - b\n- c\n  - d\n").at("b", "c").run(c.headingMore).markdown, "- a\n  - b\n\n## c\n\n- d\n");
+});
+
 test("Tab and Shift-Tab move a list item in and out", () => {
   const doc = new Doc("- a\n- b\n- c\n").at("b").run(c.tab);
   assert.equal(doc.markdown, "- a\n  - b\n- c\n");

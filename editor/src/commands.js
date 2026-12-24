@@ -261,33 +261,124 @@ export function toggleKind(kind) {
 
 // ── headings ──────────────────────────────────────────────────────────────────────
 
+// The level of the heading before the caret's place in the document (0: there is none).
 function levelAbove(state) {
   const index = state.selection.$from.index(0);
   for (let i = index - 1; i >= 0; i--) {
     const node = state.doc.child(i);
     if (node.type === n.heading) return node.attrs.level;
   }
-  return 2;
+  return 0;
 }
 
-/** Text becomes a heading (at the level of the one above); a heading grows. */
-export const headingMore = (state, dispatch) => {
-  const block = state.selection.$from.parent;
-  if (block.type === n.heading) {
-    if (block.attrs.level > 1) setBlockType(n.heading, { level: block.attrs.level - 1 })(state, dispatch);
-  } else if (block.type === n.paragraph) {
-    setBlockType(n.heading, { level: levelAbove(state) })(state, dispatch);
+// The level a line starts at when it is made a heading: that of the heading above
+// it, and a level further down for each level it is indented in its list. It does
+// not start at the first level, which is the title's: the key for a larger heading,
+// once more, gives that.
+function firstLevel(state, depth = 1) {
+  return Math.max(2, Math.min(6, (levelAbove(state) || 1) + depth - 1));
+}
+
+const sameList = (a, b) => isList(a) && isList(b) && a.type === b.type && a.attrs.marker === b.attrs.marker && a.attrs.delim === b.attrs.delim;
+
+// The items whose own lines the selection touches, the outermost of them (they are
+// one after another in one list), become headings where they are: each comes out of
+// its list, whatever it is under, and what was under it stays under the heading, a
+// level further out. The lists before and after are parted around them.
+const itemsToHeadings = (state, dispatch) => {
+  const { selection, doc } = state, { $from, from, to } = selection;
+  const own = ownItem($from);
+  if (!own) return false;
+  // the outermost list the line is in, and the items the selection touches in it
+  let top = own.depth - 1;
+  while (top >= 2 && $from.node(top - 1).type === n.list_item) top -= 2;
+  const topStart = $from.before(top), topEnd = $from.after(top);
+  const touched = [{ pos: own.pos, depth: own.depth }];
+  doc.nodesBetween(Math.max(from, topStart), Math.min(to, topEnd), (node, pos) => {
+    if (node.type === n.list_item && pos !== own.pos && pos > topStart) {
+      const begin = pos + 2, end = begin + node.firstChild.content.size;
+      if (from < end && to > begin) touched.push({ pos, depth: doc.resolve(pos + 1).depth });
+    }
+    return !node.isTextblock;
+  });
+  const depth = Math.min(...touched.map((item) => item.depth));
+  const taken = touched.filter((item) => item.depth === depth).sort((x, y) => x.pos - y.pos);
+  const $first = doc.resolve(taken[0].pos + 1), listDepth = depth - 1;
+  const a = $first.index(listDepth), b = a + taken.length - 1;
+  const level = firstLevel(state, (depth - top + 1) / 2);
+
+  const children = (node) => { const out = []; node.forEach((child) => out.push(child)); return out; };
+  // (a numbered list goes on counting where it was parted)
+  const rest = (list, items, index) => !items.length ? []
+    : [list.type.create(list.type === n.ordered_list ? { ...list.attrs, start: list.attrs.start + index } : list.attrs, items)];
+  // of the list at this depth: the items that stay before, the items taken, and the blocks that follow
+  const part = (d) => {
+    const list = $first.node(d), items = children(list);
+    if (d === listDepth) return { before: items.slice(0, a), mid: items.slice(a, b + 1), after: rest(list, items.slice(b + 1), b + 1) };
+    const index = $first.index(d), item = items[index], kids = children(item), j = $first.index(d + 1);
+    const inner = part(d + 2);
+    const kept = item.copy(Fragment.from([...kids.slice(0, j), ...(inner.before.length ? [kids[j].copy(Fragment.from(inner.before))] : [])]));
+    return {
+      before: [...items.slice(0, index), kept],
+      mid: inner.mid,
+      after: [...inner.after, ...kids.slice(j + 1), ...rest(list, items.slice(index + 1), index + 1)],
+    };
+  };
+  const { before, mid, after } = part(top);
+  if (mid.some((item) => !n.heading.validContent(item.firstChild.content))) return false;
+  const lead = before.length ? [$first.node(top).copy(Fragment.from(before))] : [];
+  const blocks = [];
+  for (const block of [...mid.flatMap((item) => [n.heading.create({ level }, item.firstChild.content), ...children(item).slice(1)]), ...after]) {
+    // (lists that come to stand one after the other are one list: so would they be read)
+    const last = blocks[blocks.length - 1];
+    if (sameList(last, block)) blocks[blocks.length - 1] = last.copy(last.content.append(block.content));
+    else blocks.push(block);
+  }
+  const all = Fragment.from([...lead, ...blocks]);
+  if (!$from.node(top - 1).canReplace($from.index(top - 1), $from.index(top - 1) + 1, all)) return false;
+  if (dispatch) {
+    const tr = state.tr.replaceWith(topStart, topEnd, all);
+    // the caret stays in its words: an item's line and what is under it are as long as they were
+    const starts = [];
+    let old = taken[0].pos, now = topStart + (lead.length ? lead[0].nodeSize : 0);
+    for (const item of mid) { starts.push({ old, now, size: item.nodeSize }); old += item.nodeSize; now += item.content.size; }
+    const moved = (pos) => {
+      if (pos < taken[0].pos) return pos;
+      const within = starts.find((item) => pos > item.old && pos < item.old + item.size);
+      if (within) return within.now + (pos - within.old - 1);
+      return Math.min(tr.doc.content.size, pos >= topEnd ? pos + all.size - (topEnd - topStart) : now);
+    };
+    tr.setSelection(TextSelection.between(tr.doc.resolve(moved(selection.anchor)), tr.doc.resolve(moved(selection.head))));
+    dispatch(tr.scrollIntoView());
   }
   return true;
 };
 
-/** A heading shrinks; past the smallest it is text again. */
+// A line that is not a heading becomes one: text where it is, a list item (a bullet,
+// a number, a to-do) out of its list.
+const toHeading = (state, dispatch) => {
+  const { $from } = state.selection;
+  if ($from.parent.type !== n.paragraph) return false;
+  if (ownItem($from)) return itemsToHeadings(state, dispatch);
+  return setBlockType(n.heading, { level: firstLevel(state) })(state, dispatch);
+};
+
+/** A line becomes a heading (see `firstLevel` for its level); a heading grows. */
+export const headingMore = (state, dispatch) => {
+  const block = state.selection.$from.parent;
+  if (block.type === n.heading) {
+    if (block.attrs.level > 1) setBlockType(n.heading, { level: block.attrs.level - 1 })(state, dispatch);
+  } else toHeading(state, dispatch);
+  return true;
+};
+
+/** A heading shrinks, and past the smallest it is text again; a line that is none becomes one, as it does with `headingMore`. */
 export const headingLess = (state, dispatch) => {
   const block = state.selection.$from.parent;
   if (block.type === n.heading) {
     if (block.attrs.level < 6) setBlockType(n.heading, { level: block.attrs.level + 1 })(state, dispatch);
     else setBlockType(n.paragraph)(state, dispatch);
-  }
+  } else toHeading(state, dispatch);
   return true;
 };
 
