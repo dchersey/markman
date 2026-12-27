@@ -34,6 +34,11 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
     helper.write_text('#!/bin/sh\nprintf %s "$1" > "$(dirname "$0")/../opened.txt"\n')
     helper.chmod(0o755)
     os.environ["PATH"] = str(helper.parent) + os.pathsep + os.environ["PATH"]
+    # A list of typos of the test's own; the real one is left alone.
+    os.environ["XDG_CONFIG_HOME"] = str(directory / "config")
+    words = directory / "config/autocorrect/words"
+    words.parent.mkdir(parents=True)
+    words.write_text("teh the\n")
     app = markman.application(markman.options(["--read-only", str(document)]))
     state = {"failed": False, "step": 0, "window": None}
 
@@ -402,12 +407,21 @@ with tempfile.TemporaryDirectory(prefix="markman test # ") as directory:
         later(lambda: evaluate("window.markman.markdown()", lambda text: (state.update(crlf=text == crlf), insert("Line one", " more", discard))), 1500)
 
     def discard():
+        # The editor has the list, and a typo it learned reaches the list (the page
+        # says so on Alt+Shift+[; what it says is sent here as the key would send it).
+        evaluate("""(() => { window.webkit.messageHandlers.markman.postMessage({learn: {key: "cluade", line: "cluade claude", cased: false}});
+            window.webkit.messageHandlers.markman.postMessage({learn: {key: "x", line: "not a pair at all", cased: false}});
+            return typeof window.markman.corrections; })()""", lambda kind: (state.update(corrections=kind), later(learned, 600)))
+
+    def learned():
+        assert state["corrections"] == "function", state["corrections"]
+        assert words.read_text() == "teh the\ncluade claude\n", words.read_text()
         window = state["window"]
         assert window.dirty
         window.close()
         answer("Don’t Save")
         assert window.closed and edited.read_bytes() == b"# Windows\r\n\r\nLine one\r\n"
-        print("PASS editing: byte-exact save, unsaved mark, outside changes, format command, links, close prompts"
+        print("PASS editing: byte-exact save, unsaved mark, outside changes, format command, links, a typo learned, close prompts"
               + ("" if state["crlf"] else " (CRLF is not kept: the editor writes LF)"), flush=True)
         for window in app.get_windows():
             window.close()

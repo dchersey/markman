@@ -20,14 +20,14 @@ function markRule(pattern, type) {
 }
 
 // `[ ] ` at the start of a line makes it a to-do (in a list it is already in, or a new one).
-const todoRule = new InputRule(/^\[([ xX-]?)\]\s$/, (state, match, start, end) => {
-  const task = match[1] === "-" ? "obsolete" : /x/i.test(match[1]) ? "done" : "open";
+const todoRule = new InputRule(/^\[([ xX>~!/-]?)\]\s$/, (state, match, start, end) => {
+  const task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing" }[match[1]] || (/x/i.test(match[1]) ? "done" : "open");
   const tr = state.tr.delete(start, end);
   const $at = tr.doc.resolve(start);
   let depth = $at.depth;
   while (depth > 0 && $at.node(depth).type !== n.list_item) depth--;
-  if (depth > 0) {
-    if ($at.index(depth) !== 0) return null;
+  // an item's own line gets the box; a line under it becomes a to-do of its own, under it
+  if (depth > 0 && $at.index(depth) === 0 && $at.depth === depth + 1) {
     return tr.setNodeMarkup($at.before(depth), null, { ...$at.node(depth).attrs, task });
   }
   const range = $at.blockRange();
@@ -39,7 +39,8 @@ const todoRule = new InputRule(/^\[([ xX-]?)\]\s$/, (state, match, start, end) =
   return tr;
 });
 
-export const typing = inputRules({
+/** The rules for Markdown typed by hand; `without` as the editor's option ("todo" leaves `[ ] ` as typed). */
+export const typingFor = (without = []) => inputRules({
   rules: [
     textblockTypeInputRule(/^(#{1,6})\s$/, n.heading, (match) => ({ level: match[1].length })),
     wrappingInputRule(/^\s*>\s$/, n.blockquote),
@@ -47,7 +48,7 @@ export const typing = inputRules({
     wrappingInputRule(/^(\d+)[.)]\s$/, n.ordered_list, (match) => ({ start: +match[1] }),
       (match, node) => node.childCount + node.attrs.start === +match[1]),
     textblockTypeInputRule(/^```([\w+#.-]*)\s$/, n.code_block, (match) => ({ lang: match[1] || "" })),
-    todoRule,
+    ...(without.includes("todo") ? [] : [todoRule]),
     markRule(/(?:^|[^*])(\*\*([^*\s](?:[^*]*[^*\s])?)\*\*)$/, m.strong),
     markRule(/(?:^|[^*\w])(\*([^*\s](?:[^*]*[^*\s])?)\*)$/, m.em),
     markRule(/(?:^|[^\w_])(_([^_\s](?:[^_]*[^_\s])?)_)$/, m.em),
@@ -55,6 +56,8 @@ export const typing = inputRules({
     markRule(/(~~([^~\s](?:[^~]*[^~\s])?)~~)$/, m.strike),
   ],
 });
+
+export const typing = typingFor();
 
 export const ADDRESS = /(?:https?:\/\/|www\.)[^\s<>]*[^\s<>.,;:!?)\]'"]/g;
 const hrefOf = (text) => (/^www\./i.test(text) ? "http://" + text : text);

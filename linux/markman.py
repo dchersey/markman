@@ -5,6 +5,7 @@ import argparse
 import json
 import mimetypes
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -95,6 +96,63 @@ def load_gtk():
 
 def application(args):
     """Create types after dependency checks, allowing --help without GTK."""
+    # --- Autocorrect: the list of typos (README, "Autocorrect"), as in the Mac app ---
+
+    TYPOS = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autocorrect"
+
+    def typos():
+        try:
+            return (TYPOS / "words").read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return ""
+
+    def learnable(key, line, cased):
+        found = re.fullmatch(r"(-?)([A-Za-z']+) (-?)([A-Za-z']+)", line)
+        if len(line.encode()) > 80 or not found:
+            return False
+        dash, typo, other, right = found.groups()
+        if dash != other or typo == right:
+            return False
+        if dash == "-":
+            return not cased and line == line.lower() and key == "-" + typo
+        if cased:
+            return typo.lower() == right.lower() and key == typo
+        return typo == typo.lower() and key == typo
+
+    def learn_typo(key, line, cased):
+        """The list learns `line` in place of the line for `key`. A program at
+        `learn` beside the list is asked to do it, if there is one. Whether it was learned."""
+        if not learnable(key, line, cased):
+            return False
+        helper = TYPOS / "learn"
+        if os.access(helper, os.X_OK) and helper.is_file():
+            try:
+                done = subprocess.run([str(helper), key, line] + (["cased"] if cased else []),
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, timeout=20)
+                return done.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                return False
+        kept = []
+        for old in typos().split("\n"):
+            found = None if "->" in old or re.fullmatch(r"\s*#.*", old) else re.fullmatch(r"\s*(.*?)\s+\S+\s*", old)
+            if found:
+                typo = " ".join(found.group(1).split())
+                if (typo if cased else typo.lower()) == key:
+                    continue
+            kept.append(old)
+        while kept and kept[-1] == "":
+            kept.pop()
+        try:
+            TYPOS.mkdir(parents=True, exist_ok=True)
+            # Written in place: the list may be a link, or a file another machine
+            # reads over a share, and a rename would leave that one with the old file.
+            with open(os.path.realpath(TYPOS / "words"), "w", encoding="utf-8") as file:
+                file.write("\n".join(kept + [line]) + "\n")
+            return True
+        except OSError:
+            return False
+
     class Document(Gtk.ApplicationWindow):
         def __init__(self, app, path, editable=None):
             self.path = path
@@ -227,7 +285,8 @@ def application(args):
 
         def render(self):
             self.end_labels()
-            self.evaluate("window.renderMarkdown(" + json.dumps(self.markdown) + ")")
+            self.evaluate("window.markman?.corrections?.(" + json.dumps(typos()) + "); window.renderMarkdown("
+                          + json.dumps(self.markdown) + ")")
 
         def reload(self, force=False):
             try:
@@ -262,6 +321,24 @@ def application(args):
                 self.set_dirty(message["dirty"])
             if isinstance(message.get("open"), str):
                 self.follow(message["open"])
+            if isinstance(message.get("learn"), dict):
+                self.learn(message["learn"])
+
+        def learn(self, learned):
+            """A typo and its correction, learned in the editor from the last two
+            words typed: the list gets the line, and every open document corrects
+            from the list as it then is."""
+            key, line, cased = learned.get("key"), learned.get("line"), learned.get("cased") is True
+            if not isinstance(key, str) or not isinstance(line, str):
+                return
+            done = learn_typo(key, line, cased)
+            pair = line.split(" ")
+            said = "Learned: %s is %s" % (pair[0], pair[1]) if done and len(pair) == 2 else "The list of typos could not be changed."
+            self.evaluate("window.markmanToast(" + json.dumps(said) + ")")
+            if done:
+                for window in self.get_application().get_windows():
+                    if isinstance(window, Document) and window.ready and not window.closed:
+                        window.evaluate("window.markman?.corrections?.(" + json.dumps(typos()) + ")")
 
         def set_dirty(self, value):
             self.dirty = value

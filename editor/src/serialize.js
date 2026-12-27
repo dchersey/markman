@@ -188,7 +188,7 @@ class Writer {
   }
 
   item(item, marker, tight) {
-    const box = { open: "[ ] ", done: "[x] ", obsolete: "[-] " }[item.attrs.task] || "";
+    const box = { open: "[ ] ", done: "[x] ", ready: "[!] ", doing: "[/] ", later: "[>] ", someday: "[~] ", obsolete: "[-] " }[item.attrs.task] || "";
     const pad = " ".repeat(marker.length + 1);
     let out = "", last = null;
     item.forEach((child) => {
@@ -202,7 +202,9 @@ class Writer {
       last = child;
     });
     const lines = out.split("\n");
-    return (marker + " " + box + lines[0]).replace(/[ \t]+$/, "") +
+    // (an item with no words yet has no space after its sign; the spaces that end a
+    // line with words are a line break, and stay)
+    return (lines[0] ? marker + " " + box + lines[0] : (marker + " " + box).replace(/[ \t]+$/, "")) +
       lines.slice(1).map((line) => "\n" + (line ? pad + line : "")).join("");
   }
 
@@ -245,7 +247,7 @@ function remark(raw, marker, ordered) {
 
 function sameAfterReading(markdown, node, source) {
   try {
-    const { doc } = parseMarkdown(markdown, { breaks: source.breaks });
+    const { doc } = parseMarkdown(markdown, { breaks: source.breaks, without: source.without });
     return doc.childCount === 1 && doc.firstChild.eq(node);
   } catch { return false; }
 }
@@ -265,6 +267,33 @@ export function fragmentMarkdown(fragment, source) {
   const out = [];
   fragment.forEach((node) => out.push(writer.block(node)));
   return out.join("\n\n");
+}
+
+/**
+ * The line a slice lies within, when it is part of one line (or the whole of one) and
+ * no more: the paragraph, heading, code block or cell itself. Null for more than that.
+ */
+export function lineOf(slice) {
+  let content = slice.content, depth = 0;
+  while (content.childCount === 1 && depth < slice.openStart && depth < slice.openEnd) {
+    const node = content.firstChild;
+    if (node.isTextblock) return node;
+    content = node.content;
+    depth++;
+  }
+  return null;
+}
+
+/**
+ * A copied selection as Markdown. What lies within one line is its words, with their
+ * emphasis and the targets of their links, wherever the line is: in a list item, a
+ * quote, a heading; within a code block, the code as it was typed. More than a line
+ * is blocks, each with its marker.
+ */
+export function sliceMarkdown(slice, source) {
+  const line = lineOf(slice);
+  if (!line) return fragmentMarkdown(slice.content, source);
+  return line.type.spec.code ? line.textContent : new Writer(source, { reuse: false }).inline(line.content);
 }
 
 const endBlank = (text) => (text.endsWith("\n\n") ? text : text.endsWith("\n") ? text + "\n" : text + "\n\n");

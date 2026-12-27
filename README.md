@@ -167,24 +167,63 @@ Click into the text and type. The document stays styled while you edit; the file
 
 | Key | Does |
 | --- | --- |
-| **⌘]** / **⌘[** | The line's style, forward / back: text → bullet → to-do → quote → code block → text. A selection changes every line in it. |
-| **Tab** / **⇧Tab** | Indent / outdent a list item. In a table: next / previous cell (Tab in the last cell adds a row). |
-| **⌘=** / **⌘-** | Text becomes a heading (at the level of the heading above it), then larger / smaller; smaller than the smallest is text again. |
+| **⌘]** / **⌘[** | The line's style, forward / back: text → bullet → number → to-do → quote → code block → text. A selection changes every line in it. A paragraph of several lines (⇧↩) stays together through all of them: one item, one quote, the lines of one code block, and one paragraph again. |
+| **⌘L** / **⌘N** / **⌘T** | A bulleted list, a numbered list, a to-do; again, and the line is text. Bullets or numbers are the list's: every item at that level changes, and items indented under one are a list of their own, counted from 1. A to-do's box is the line's. A numbered list under a numbered item is shown lettered (a, b, c), the one under that in roman numerals; the file keeps `1.` `2.` `3.`, since Markdown has no lettered list. |
+| **Tab** / **⇧Tab** | Indent / outdent the line, wherever the caret is in it. Tab puts a list item under the item above it, and text that follows a list under the list's last item; ⇧Tab takes them out again. An item that is under no other stays an item (⌘L, ⌘N or ⌘T make it text). In a table: next / previous cell (Tab in the last cell adds a row). |
+| **↩** | A new line. In a list: the next item. In a to-do, or in a line under one: another line under that to-do, to say more about it; what is written or pasted there stays the to-do's until ⇧Tab takes it out. ↩ in an empty line under a to-do makes the next to-do. A to-do that is done is not written about: ↩ in its line makes the next to-do, after what is already under it. A to-do indented under another item is a step of it: ↩ in a step makes the next step, and ↩ in a step with no words yet takes it out a level. |
+| **⌘=** / **⌘-** | A line becomes a heading with either key, then larger / smaller; smaller than the smallest is text again. It starts at the level of the heading above it, and not at the first level, which is the title's (**⌘=** once more gives that). A bullet, a number or a to-do becomes a heading too: it comes out of its list, a level further down for each level it was indented, and what was under it stays as a list under the heading. With several items selected, the outermost of them become headings together. Backspace before a heading's first letter makes it text. |
 | **⌘B** / **⌘I** / **⌘E** | Bold / italic / code |
 | **⌘K** | Make, change or remove a link |
 | **⌘↩** / **⇧⌘↩** | In a table: a row below / a column to the right. Backspace in a row or column whose cells are all empty removes it. |
 | **⇧↩** | A line break inside a paragraph |
+| **⌥⇧[** / **⌥⇧]** | Learn a typo from the last two words typed; from two word endings (see Autocorrect) |
 
 - Numbered lists number themselves: insert, remove or move an item and the rest follow.
 - Markdown typed by hand still works: `# `, `- `, `1. `, `[] `, `> `, three backticks, `**bold**`, and a line like `| a | b |` followed by Return makes a table.
 - A web address you type or paste becomes a link. A click on a link opens it; ⌥-click puts the caret in it.
-- Click a to-do box to tick it; ⌥-click marks it dropped (`[-]`).
+- Click a to-do box to tick it; ⌥-click marks it dropped (`[-]`). A to-do put off for later (`[>]`) or for some day (`[~]`) is shown as that and kept as written; a click reopens it.
+- A to-do can be planned: ready (`[!]`) and in progress (`[/]`), each shown in a colour of its own (a tinted box, a half-filled one). ⇧-click plans a to-do a step further (open, ready, in progress, open again); a plain click on either ticks it.
 - HTML, reference definitions and front matter are shown and kept exactly, but are not edited here.
 - Headings, list markers, to-do boxes and links are coloured; a `--css` stylesheet can set `--md-heading-1` … `--md-heading-4`, `--md-marker` and `--md-link`.
 
 Copying from the editor gives Markdown as well: whole blocks with their markers, part of a line with its emphasis and the targets of its links, and nothing but plain text on the clipboard. What you copy and paste back into Markman goes in exactly as it was.
 
-On Linux the keys are the same with **Ctrl** for ⌘ and **Alt** for ⌥: **Ctrl+S** saves, **Ctrl+]** changes the line's style, and so on; the window's menu lists them under **Format**. An unsaved document has a **•** before its name in the title. Zoom moved to **Ctrl+Alt+=** and **Ctrl+Alt+-**, since Ctrl+= and Ctrl+- make headings. `markman --read-only file.md` shows a document without editing it. Working copies from other programs (below) are macOS only.
+What you select with the mouse is copied as you select it, with no key pressed, as in a terminal; a selection made with the keys is not. Pasting over the selection you have just made puts in what was copied before it, in Markman or in any other program, and leaves that on the clipboard: copy, select what it is to replace, paste. (What a password manager marks as not to be kept is not kept for this.)
+
+What is selected within one line is copied as its words, wherever the line is: a word of a list item comes without the item's marker, a word of a heading without its `#`. A selection that begins with the first word of a list item and goes on past its line takes the item's marker with it, as it does those of the items after: the marker is shown as selected, the first one too, and so are the boxes of to-dos.
+
+A selection being dragged follows the pointer out of the text as well: out past the beginning of a line it takes the line from its first letter, whatever the pointer is over by then (a browser leaves it where the pointer last was inside), and above or below the text it reaches the beginning or the end of everything.
+
+On Linux the keys are the same with **Ctrl** for ⌘ and **Alt** for ⌥: **Ctrl+S** saves, **Ctrl+]** changes the line's style, and so on; the window's menu lists them under **Format**. An unsaved document has a **•** before its name in the title. Zoom moved to **Ctrl+Alt+=** and **Ctrl+Alt+-**, since Ctrl+= and Ctrl+- make headings. `markman --read-only file.md` shows a document without editing it. Working copies from other programs (below) are macOS only. Autocorrect (below) works there too, with **Alt+Shift+[** and **Alt+Shift+]** to learn.
+
+### Autocorrect
+
+If `~/.config/autocorrect/words` exists, the typos listed in it are corrected as you type. A line of the file is one correction:
+
+```
+teh the               the last word is the correction, so a typo may hold spaces
+th e the
+dont -> do not        with an arrow, when the correction has spaces
+BUt But               a typo written with a capital is matched exactly
+-tino -tion           with hyphens: the ENDING of a word ("informatino")
+# a comment
+```
+
+Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
+
+The list learns from what you type. After a typo and its correction, **⌥⇧[** takes the last two words as the pair (`cluade claude`): the correction takes their place in the text, the list gets the line in place of any it had for that typo, and every open document corrects it from then on. **⌥⇧]** takes the two words as word endings (`tino tion` is learned as `-tino -tion`). Two words that differ only in their capitals (`BUt But`) are learned as written and matched exactly. A list that does not exist yet is made.
+
+Where another program keeps the list (one that shares it between machines, say) it can do the learning: if `~/.config/autocorrect/learn` is a program, Markman runs it with the typo, the line and, for a typo that is matched exactly, the word `cased`, and leaves the file to it.
+
+A program that embeds the editor can leave out what it has no use for: `without: ["todo", "table"]` (either or both). The keys of what is left out do nothing, what is typed or pasted as one stays words, and Markdown that writes one is read as its words and written back as it was.
+
+A program that shows only what is written under one to-do (a card's text, say) passes `steps: true`: every to-do in that text is then a step, and ↩ in one makes the next.
+
+With `headingFirst: true` a document with nothing in it starts with the line of a top-level heading, where one with a title would have it: what is typed first is the heading, ↩ goes on in text, and a key for another kind of line (or Backspace, for text) makes the line that. While the line is empty and all there is, the Markdown is still nothing.
+
+With `copyOnSelect: true` a selection made with the mouse is copied as it is made, with no key pressed, as in a terminal; one made with the keys is not. Pasting over the selection you have just made would then put it where it already is, so it puts in what was copied before it, and leaves that on the clipboard: copy, select what it is to replace, paste. By itself the editor knows what was copied before only when it was copied in the same page, with the window in front ever since. (A page that writes to the clipboard itself, from a button say, calls `MarkdownEditor.clipboardChanged()` when it does.) A program around the page that can read the clipboard does better: given as `clipboardKeeper`, a function, it is told `"hold"` as the mouse goes down in the editor, `"copied"` when the selection is on the clipboard, and `"paste"` when Paste was asked for over that very selection; it is then to put back what the clipboard held at `"hold"` and paste it, and the editor pastes nothing (`Sources/Markman/ClipboardKeeper.swift` is Markman's). The embedding page gives the colour of its selection as `--md-select`, for the markers the editor paints as selected.
+
+The editor itself (`editor/`, for programs that embed it) takes the list as its `corrections` option, and with an `onLearn` function has the two learning keys: it replaces the words in the text and hands the list's new line to the function (`{ key, line, cased }`, or `{ error }` with words for the person typing when there was nothing to learn from).
 
 ### Working copies from other programs
 

@@ -19,6 +19,7 @@ const PURIFY_OPTIONS = {
 const pageOptions = window.markmanOptions || {};
 const editing = !!window.MarkdownEditor && pageOptions.editable !== false;
 let editor = null;  // the editor, once the document is in it
+let corrections = '';  // the list of typos to correct while typing, if the shell has one
 
 let source = '';   // the Markdown as marked lexed it (line endings normalised)
 let blocks = [];   // one entry per top-level token that rendered something
@@ -383,6 +384,7 @@ window.markmanToast = (text) => {
 // save, says that it was saved, and runs the commands of its menus.
 
 const tell = (message) => window.webkit?.messageHandlers?.markman?.postMessage(message);
+const keeper = window.webkit?.messageHandlers?.clipboard;
 let dirty = false;
 
 // HTML written in the document is shown, cleaned, and never run.
@@ -397,7 +399,12 @@ const editMarkdown = (markdown) => {
   const y = window.scrollY;
   if (editor) editor.setMarkdown(markdown);
   else editor = MarkdownEditor.create(document.getElementById('content'), {
-    markdown, rawHtml, editable: true, copy: 'markdown',
+    markdown, rawHtml, editable: true, copy: 'markdown', corrections,
+    // what the mouse selects is copied; the shell keeps what the clipboard held before
+    copyOnSelect: true, clipboardKeeper: keeper && ((what) => keeper.postMessage(what)),
+    // ⌥⇧[ and ⌥⇧]: the last two words typed are a typo and its correction (or two
+    // word endings). The editor has put the correction in; the shell has the list learn it.
+    onLearn: (learned) => (learned.error ? window.markmanToast(learned.error) : tell({ learn: { key: learned.key, line: learned.line, cased: learned.cased } })),
     onChange: changed,
     onOpenLink: (href) => tell({ open: new URL(href, document.baseURI).href }),
   });
@@ -417,4 +424,5 @@ window.markman = {
   markdown: () => editor.getMarkdown(),
   saved() { editor.markSaved(); changed(); },
   run: (name) => editor.run(name),
+  corrections(text) { corrections = text || ''; if (editor) editor.setCorrections(corrections); },
 };

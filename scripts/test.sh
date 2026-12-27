@@ -6,8 +6,8 @@ cd "$ROOT"
 ./scripts/build.sh
 BIN="$ROOT/.build/Markman.app/Contents/MacOS/markman"
 PLIST="$ROOT/.build/Markman.app/Contents/Info.plist"
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "${MARKMAN_VERSION:-0.2.0}" ]]
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "${MARKMAN_VERSION:-0.2.0}" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "${MARKMAN_VERSION:-0.2.1}" ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "${MARKMAN_VERSION:-0.2.1}" ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")" == org.hersey.markman ]]
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST")" == Markman.icns ]]
 [[ -s "$ROOT/.build/Markman.app/Contents/Resources/Markman.icns" ]]
@@ -34,9 +34,13 @@ MARKMAN_APP="$ROOT/.build/Markman.app" "$LAUNCHER_TEST/Release Test/bin/markman"
 if MARKMAN_APP="$LAUNCHER_TEST/missing.app" "$LAUNCHER_TEST/Release Test/bin/markman" --help 2>/dev/null; then exit 1; fi
 CLANG_MODULE_CACHE_PATH="$ROOT/.build/clang-cache" swiftc -parse-as-library   Sources/Markman/DocumentWatcher.swift tests/watcher/main.swift -o .build/test-watcher
 .build/test-watcher
+CLANG_MODULE_CACHE_PATH="$ROOT/.build/clang-cache" swiftc -parse-as-library   Sources/Markman/Typos.swift tests/typos/main.swift -o .build/test-typos
+said="$(.build/test-typos)"; printf '%s\n' "$said"; [[ "$said" == *"Typos passed"* ]]
 # Each must say that it passed: an early exit is not a pass.
 said="$("$BIN" --reload-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native automatic reload passed"* ]]
 said="$("$BIN" --edit-test)"; printf '%s\n' "$said"; [[ "$said" == *"Native editing passed"* ]]
+# "$BIN" --clipboard-test checks copying by selecting and Paste over the selection. It
+# uses the real clipboard (and puts back what it held), so it is run by hand.
 "$BIN" --smoke-test --theme light tests/fixtures/rendering.md
 "$BIN" --smoke-test --theme dark tests/fixtures/rendering.md
 printf 'All checks passed. Screenshot: /tmp/markman-smoke.png\n'
