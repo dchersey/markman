@@ -528,20 +528,25 @@ const itemUnderListBefore = (state, dispatch) => {
   return true;
 };
 
-// A line that is not an item's own (text, a quote, code) and comes straight after a
-// list goes under that list's last item; the lists it stood between are one again.
-const blockUnderListBefore = (state, dispatch) => {
-  const { $from } = state.selection, depth = $from.depth;
-  if (depth < 1) return false;
-  const parent = $from.node(depth - 1), index = $from.index(depth - 1);
-  const before = index > 0 && parent.child(index - 1);
-  if (!isList(before)) return false;
+// The lines that are not items' own (text, a quote, code, a table) and come straight
+// after a list go under that list's last item: the line the caret is in, or every
+// line the selection reaches into, in their order, from the first of them that has
+// a list before it. The lists they stood between are one again.
+const blocksUnderListBefore = (state, dispatch) => {
+  const { $from, $to } = state.selection, range = $from.blockRange($to);
+  if (!range || isList(range.parent)) return false;
+  const parent = range.parent, inside = $from.start(range.depth);
+  let index = range.startIndex, from = range.start;
+  while (index < range.endIndex && !(index > 0 && isList(parent.child(index - 1)))) from += parent.child(index++).nodeSize;
+  if (index >= range.endIndex) return false;
   if (dispatch) {
-    const from = $from.before(depth), block = $from.parent, at = from - 2;
-    const tr = state.tr.delete(from, $from.after(depth)).insert(at, block);
-    const next = index < parent.childCount - 1 && parent.child(index + 1), seam = from + block.nodeSize;
+    const before = parent.child(index - 1), blocks = parent.content.cut(from - inside, range.end - inside);
+    const tr = state.tr.delete(from, range.end).insert(from - 2, blocks);
+    const next = range.endIndex < parent.childCount && parent.child(range.endIndex), seam = from + blocks.size;
     if (next && next.type === before.type && canJoin(tr.doc, seam)) tr.join(seam);
-    tr.setSelection(TextSelection.create(tr.doc, at + 1 + $from.parentOffset));
+    // (what was selected is selected still, where it is now)
+    const moved = (pos) => (pos >= from ? pos - 2 : pos);
+    tr.setSelection(TextSelection.between(tr.doc.resolve(moved(state.selection.anchor)), tr.doc.resolve(moved(state.selection.head))));
     dispatch(tr.scrollIntoView());
   }
   return true;
@@ -549,14 +554,15 @@ const blockUnderListBefore = (state, dispatch) => {
 
 // A line under an item's own line comes out from under it, with what follows it
 // there: it stands after the item, and the items after it are a list of their own.
-const blockOutOfItem = (state, dispatch) => {
-  const { $from } = state.selection, depth = $from.depth;
+// `depth` is that line's (the caret's, or the first line a selection reaches into).
+const blockOutOfItem = (state, dispatch, depth = state.selection.$from.depth) => {
+  const { $from } = state.selection;
   if (depth < 3 || $from.node(depth - 1).type !== n.list_item || $from.index(depth - 1) === 0) return false;
   if (dispatch) {
     const item = $from.node(depth - 1), list = $from.node(depth - 2), index = $from.index(depth - 2);
-    const start = $from.before(depth);
+    const start = $from.before(depth), end = $from.end(depth - 1);
     const blocks = item.content.cut(start - $from.start(depth - 1));
-    const tr = state.tr.delete(start, $from.end(depth - 1));
+    const tr = state.tr.delete(start, end);
     let at = tr.mapping.map($from.after(depth - 1));
     if (index < list.childCount - 1) {
       tr.split(at, 1);
@@ -565,19 +571,48 @@ const blockOutOfItem = (state, dispatch) => {
     }
     at += 1;
     tr.insert(at, blocks);
-    tr.setSelection(TextSelection.create(tr.doc, at + 1 + $from.parentOffset));
+    // (the caret, or what was selected, is where it was in what came out)
+    const moved = (pos) => at + Math.min(Math.max(pos, start), end) - start;
+    tr.setSelection(TextSelection.between(tr.doc.resolve(moved(state.selection.anchor)), tr.doc.resolve(moved(state.selection.head))));
     dispatch(tr.scrollIntoView());
   }
   return true;
 };
 
+// A selection that reaches from one line into another: what Tab and Shift-Tab do
+// with those lines. Items of one list go in or out together, as one does; an item
+// selected with what is under it goes as that item; lines that are not items' own
+// go under the list before them, or come out from under their item.
+const reaches = (state) => !state.selection.$from.sameParent(state.selection.$to);
+
+const selectionIn = (state, dispatch) => {
+  const { $from, $to } = state.selection, range = $from.blockRange($to);
+  if (!range) return false;
+  if (isList(range.parent)) return sinkListItem(n.list_item)(state, dispatch);
+  if (range.parent.type === n.list_item && range.startIndex === 0) return sinkListItem(n.list_item)(state, dispatch) || itemUnderListBefore(state, dispatch);
+  return blocksUnderListBefore(state, dispatch);
+};
+
+const selectionOut = (state, dispatch) => {
+  const { $from, $to } = state.selection, range = $from.blockRange($to);
+  if (!range) return false;
+  // (an item that is under no other stays an item: see `outdent`)
+  const under = (depth) => depth >= 2 && $from.node(depth - 2).type === n.list_item;
+  if (isList(range.parent)) return under(range.depth + 1) && liftListItem(n.list_item)(state, dispatch);
+  if (range.parent.type !== n.list_item) return false;
+  if (range.startIndex === 0) return under(range.depth) && liftListItem(n.list_item)(state, dispatch);
+  return blockOutOfItem(state, dispatch, range.depth + 1);
+};
+
 /**
  * Tab, wherever the caret is in the line: the line goes under the item before it.
  * A list item goes under the item above it; text (or the first item of a list)
- * that follows a list goes under that list's last item.
+ * that follows a list goes under that list's last item. With a selection that
+ * reaches into more lines than one, all of those lines go (`selectionIn`).
  */
 export const indent = (state, dispatch) => {
-  if (!ownItem(state.selection.$from)) return blockUnderListBefore(state, dispatch);
+  if (reaches(state)) return selectionIn(state, dispatch);
+  if (!ownItem(state.selection.$from)) return blocksUnderListBefore(state, dispatch);
   return sinkListItem(n.list_item)(state, dispatch) || itemUnderListBefore(state, dispatch);
 };
 
@@ -585,9 +620,11 @@ export const indent = (state, dispatch) => {
  * Shift-Tab, wherever the caret is in the line: the line comes out from under the
  * item it is under. An item that is under no other stays an item: it would lose its
  * bullet, its number or its to-do, and so would what is under it (the keys for the
- * kind of a line do that, when it is meant).
+ * kind of a line do that, when it is meant). With a selection that reaches into
+ * more lines than one, all of those lines come out (`selectionOut`).
  */
 export const outdent = (state, dispatch) => {
+  if (reaches(state)) return selectionOut(state, dispatch);
   const { $from } = state.selection, item = ownItem($from);
   if (!item) return blockOutOfItem(state, dispatch);
   if (item.depth < 3 || $from.node(item.depth - 2).type !== n.list_item) return false;
@@ -805,6 +842,15 @@ export function setLink(href) {
   };
 }
 
-export const tab = chainCommands(tableTab(1), codeIndent, indent, () => true);
-export const backTab = chainCommands(tableTab(-1), codeOutdent, outdent, () => true);
+// (lines selected from outside a table into it, or out of code, are lines: Tab is
+// not the table's or the code's then)
+const tableOf = ($pos) => {
+  for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type === n.table) return $pos.before(depth);
+  return null;
+};
+const inOneTable = (command) => (state, dispatch) => tableOf(state.selection.$anchor) === tableOf(state.selection.$head) && command(state, dispatch);
+const inOneLine = (command) => (state, dispatch) => !reaches(state) && command(state, dispatch);
+
+export const tab = chainCommands(inOneTable(tableTab(1)), inOneLine(codeIndent), indent, () => true);
+export const backTab = chainCommands(inOneTable(tableTab(-1)), inOneLine(codeOutdent), outdent, () => true);
 export const enter = chainCommands(lineToCode, lineToTable, tableEnter, underTodo, splitItem);

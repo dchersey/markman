@@ -711,3 +711,45 @@ test("Backspace before the first letter of a heading makes it text; a heading un
   assert.equal(new Doc(under).at("more").type("!").markdown, under.replace("more", "more!"));
   assert.equal(new Doc(under).at("About it").type("!").markdown, under.replace("About it", "About it!"));
 });
+
+test("Tab puts every selected line that follows a list under its last item, and Shift-Tab takes them out", () => {
+  const written = "- [ ] card\n\n## Heading\n\ntext one\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nlast line\n";
+  const doc = new Doc(written).at("Heading", "last line").run(c.tab);
+  assert.ok(doc.markdown.split("\n").slice(1).every((line) => line === "" || line.startsWith("  ")), doc.markdown);
+  // what was selected is selected still: the same key takes it all out again
+  assert.equal(doc.state.doc.textBetween(doc.state.selection.from, doc.state.selection.to, " ").startsWith("Heading"), true);
+  assert.equal(doc.run(c.backTab).markdown, written);
+  assert.equal(doc.run(c.tab).at("Heading", "last line").run(c.backTab).markdown, written);
+});
+
+test("Tab over lines selected into a table moves the lines, not the cell", () => {
+  const doc = new Doc("- [ ] card\n\ntext one\n\n| a | b |\n| - | - |\n| 1 | 2 |\n").at("text one", "1").run(c.tab);
+  assert.ok(doc.markdown.split("\n").slice(1).every((line) => line === "" || line.startsWith("  ")), doc.markdown);
+});
+
+test("lines selected from a to-do's own line on go under it; the to-do stays where it is", () => {
+  const doc = new Doc("- [ ] card\n\ntext\n\nmore\n").at("card", "more").run(c.tab);
+  assert.equal(doc.markdown, "- [ ] card\n\n  text\n\n  more\n");
+});
+
+test("several selected items go in and out together", () => {
+  const doc = new Doc("- a\n- b\n- c\n").at("b", "c").run(c.tab);
+  assert.equal(doc.markdown, "- a\n  - b\n  - c\n");
+  assert.equal(doc.at("b", "c").run(c.backTab).markdown, "- a\n- b\n- c\n");
+  // items that are under no other stay items
+  assert.equal(doc.at("a", "c").run(c.backTab).markdown, "- a\n- b\n- c\n");
+});
+
+test("Shift-Tab over an item's list and the text after it takes them out, and leaves the item an item", () => {
+  const doc = new Doc("- [ ] outer\n  - inner\n\n  para\n").at("inner", "para").run(c.backTab);
+  assert.equal(doc.markdown, "- [ ] outer\n\n- inner\n\npara\n");
+  // and with the item's own line selected too, the item is what the key is for: it is under no other, and stays
+  const whole = new Doc("- [ ] outer\n  - inner\n\n  para\n").at("outer", "para").run(c.backTab);
+  assert.equal(whole.markdown, "- [ ] outer\n  - inner\n\n  para\n");
+});
+
+test("selected text with no list before it has nothing to go under", () => {
+  const doc = new Doc("one\n\ntwo\n\nthree\n").at("one", "three").run(c.tab);
+  assert.equal(doc.markdown, "one\n\ntwo\n\nthree\n");
+  assert.equal(doc.run(c.backTab).markdown, "one\n\ntwo\n\nthree\n");
+});
