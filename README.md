@@ -194,7 +194,7 @@ What is selected within one line is copied as its words, wherever the line is: a
 
 A selection being dragged follows the pointer out of the text as well: out past the beginning of a line it takes the line from its first letter, whatever the pointer is over by then (a browser leaves it where the pointer last was inside), and above or below the text it reaches the beginning or the end of everything.
 
-On Linux the keys are the same with **Ctrl** for ⌘ and **Alt** for ⌥: **Ctrl+S** saves, **Ctrl+]** changes the line's style, and so on; the window's menu lists them under **Format**. An unsaved document has a **•** before its name in the title. Zoom moved to **Ctrl+Alt+=** and **Ctrl+Alt+-**, since Ctrl+= and Ctrl+- make headings. `markman --read-only file.md` shows a document without editing it. Working copies from other programs (below) are macOS only. Autocorrect (below) works there too, with **Alt+Shift+[** and **Alt+Shift+]** to learn.
+On Linux the keys are the same with **Ctrl** for ⌘ and **Alt** for ⌥: **Ctrl+S** saves, **Ctrl+]** changes the line's style, and so on; the window's menu lists them under **Format**. An unsaved document has a **•** before its name in the title. Zoom moved to **Ctrl+Alt+=** and **Ctrl+Alt+-**, since Ctrl+= and Ctrl+- make headings. `markman --read-only file.md` shows a document without editing it. Working copies from other programs (below) are macOS only. Autocorrect (below) works on Linux too, with **Alt+Shift+[** and **Alt+Shift+]** to learn.
 
 ### Autocorrect
 
