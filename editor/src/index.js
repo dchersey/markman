@@ -92,7 +92,7 @@ class ItemView {
   show(node) {
     this.dom.dataset.task = node.attrs.task;
     this.box.setAttribute("aria-checked", node.attrs.task === "done" ? "true" : "false");
-    this.box.title = { open: "Mark done", ready: "Ready: mark done", doing: "In progress: mark done", done: "Mark not done" }[node.attrs.task] || "Reopen";
+    this.box.title = { open: "Mark done", ready: "Ready: mark done", doing: "In progress: mark done", testing: "Testing: mark done", done: "Mark not done" }[node.attrs.task] || "Reopen";
   }
   update(node) {
     if (node.type !== this.node.type || !!node.attrs.task !== !!this.node.attrs.task) return false;

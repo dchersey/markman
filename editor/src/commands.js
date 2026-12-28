@@ -631,12 +631,13 @@ export const outdent = (state, dispatch) => {
   return liftListItem(n.list_item)(state, dispatch);
 };
 
-const UNDONE = ["open", "ready", "doing"];
+const UNDONE = ["open", "ready", "doing", "testing"];
 
 /**
- * The to-do box of an item, clicked: what is not done yet (open, ready, being done)
- * is done, and anything else is open again. With Option it is dropped (or open
- * again); with `plan` it is planned a step further: open → ready → being done → open.
+ * The to-do box of an item, clicked: what is not done yet (open, ready, being done,
+ * being tested) is done, and anything else is open again. With Option it is dropped
+ * (or open again); with `plan` it is planned a step further: open → ready → being
+ * done → being tested → open.
  */
 export function toggleTask(pos, drop, plan) {
   return (state, dispatch) => {

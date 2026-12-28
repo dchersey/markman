@@ -180,12 +180,13 @@ class Reader {
       const rest = (tokens[0].text || "").startsWith(box) ? tokens[0].text.slice(box.length) : tokens[0].text;
       tokens = [{ ...tokens[0], text: rest, tokens: tokens[0].tokens.slice(1) }, ...tokens.slice(1)];
     }
-    // "[!]" is ready to be done, "[/]" is being done, "[>]" is put off for later,
-    // "[~]" for some day, "[-]" was dropped: Markdown's own lexer knows only [ ] and [x]
+    // "[!]" is ready to be done, "[/]" is being done, "[?]" is being tested, "[>]" is put
+    // off for later, "[~]" for some day, "[-]" was dropped: Markdown's own lexer knows
+    // only [ ] and [x]
     if (!task && tokens[0] && (tokens[0].type === "text" || tokens[0].type === "paragraph")) {
-      const dropped = /^\[([->~!/])\][ \t]+/.exec(tokens[0].text || "");
+      const dropped = /^\[([->~!/?])\][ \t]+/.exec(tokens[0].text || "");
       if (dropped) {
-        task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing" }[dropped[1]];
+        task = { "-": "obsolete", ">": "later", "~": "someday", "!": "ready", "/": "doing", "?": "testing" }[dropped[1]];
         const rest = tokens[0].text.slice(dropped[0].length);
         tokens = [{ ...tokens[0], raw: rest, text: rest, tokens: marked.Lexer.lexInline(rest, { gfm: true, breaks: this.breaks }) }, ...tokens.slice(1)];
       }
