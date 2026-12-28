@@ -9,6 +9,9 @@
 //   -tino -tion            with hyphens: a word ENDING ("informatino")
 //   # a comment
 //
+// A word is letters, digits and apostrophes, so "t8hink think" is one typo and "8teh"
+// is not "teh". A typo has a letter in it: a number alone is never corrected.
+//
 // Only a space corrects: when it follows text that ends in a listed typo (the
 // longest one, starting at the start of a word), the typo is replaced. A typo that
 // began with a capital gets a correction that does. Backspace straight after puts
@@ -16,7 +19,12 @@
 import { InputRule, inputRules } from "prosemirror-inputrules";
 import { schema } from "./schema.js";
 
-const LETTERS = /^[A-Za-z' ]+$/;
+const WORD = "[A-Za-z0-9']+";
+const WORDS = /^[A-Za-z0-9' ]+$/;
+const LETTER = /[A-Za-z]/;
+const ENDING = new RegExp(`^\\s*-(${WORD})\\s+-(${WORD})\\s*$`);
+const LAST_TWO = new RegExp(`(${WORD}) (${WORD})( ?)$`);
+const TYPED = new RegExp(`(${WORD}(?: ${WORD})*) $`);
 const trim = (text) => text.trim().replace(/\s+/g, " ");
 const capital = (text) => text.slice(0, 1).toUpperCase() + text.slice(1);
 
@@ -25,13 +33,13 @@ export function readCorrections(text) {
   const list = { words: new Map(), exact: new Map(), endings: new Map() };
   for (const line of String(text || "").split(/\r?\n/)) {
     if (!line.trim() || /^\s*#/.test(line)) continue;
-    const ending = /^\s*-([A-Za-z']+)\s+-([A-Za-z']+)\s*$/.exec(line);
+    const ending = ENDING.exec(line);
     if (ending) { list.endings.set(ending[1].toLowerCase(), ending[2].toLowerCase()); continue; }
     const arrow = line.indexOf("->");
     const pair = arrow >= 0 ? [line.slice(0, arrow), line.slice(arrow + 2)] : (/^(.*)\s+(\S+)\s*$/.exec(line) || []).slice(1);
     if (pair.length !== 2) continue;
     const typo = trim(pair[0]), right = trim(pair[1]);
-    if (!typo || !right || !LETTERS.test(typo)) continue;
+    if (!typo || !right || !WORDS.test(typo) || !LETTER.test(typo)) continue;
     (/[A-Z]/.test(typo) ? list.exact : list.words).set(typo, right);
   }
   return list;
@@ -39,8 +47,8 @@ export function readCorrections(text) {
 
 /**
  * What a space after `typed` corrects: `{ length, text }`, the last `length`
- * characters of `typed` becoming `text`; or null. `typed` is words of letters and
- * apostrophes with single spaces between them.
+ * characters of `typed` becoming `text`; or null. `typed` is words (letters, digits
+ * and apostrophes) with single spaces between them.
  */
 export function correct(list, typed) {
   if (!typed || typed.endsWith(" ")) return null;
@@ -70,11 +78,12 @@ export function correct(list, typed) {
  * last `length` characters become. Or `{ error }`, words for the person typing.
  */
 export function learnFrom(before, ending = false) {
-  const pair = /([A-Za-z']+) ([A-Za-z']+)( ?)$/.exec(before);
+  const pair = LAST_TWO.exec(before);
   if (!pair) return { error: ending ? "Type the two endings as words, then press the key." : "Type the typo, a space and the correction, then press the key." };
   const [all, typo, written, space] = pair;
   const twice = { error: `"${typo}" twice: nothing to learn.` };
   if (typo === written) return twice;
+  if (!LETTER.test(typo)) return { error: `"${typo}" is a number: nothing to learn.` };
   // only the capitals differ ("BUt But"): learned as written, matched exactly
   const cased = !ending && typo.toLowerCase() === written.toLowerCase();
   const began = !cased && /^[A-Z]/.test(typo);
@@ -105,7 +114,7 @@ export const textBefore = ($from) => $from.parent.textBetween(Math.max(0, $from.
 /** The plugin: a space after a listed typo corrects it. `current()` gives the list. */
 export function corrections(current) {
   return inputRules({
-    rules: [new InputRule(/([A-Za-z']+(?: [A-Za-z']+)*) $/, (state, match, _start, end) => {
+    rules: [new InputRule(TYPED, (state, match, _start, end) => {
       const list = current();
       if (!list) return null;
       // what was typed last, from the start of a word

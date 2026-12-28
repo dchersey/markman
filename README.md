@@ -209,7 +209,7 @@ BUt But               a typo written with a capital is matched exactly
 # a comment
 ```
 
-Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
+Only a space corrects: when it follows text that ends in a listed typo (the longest one, from the start of a word), the typo is replaced. A typo typed with a capital gets a correction with one. A word is letters, digits and apostrophes, so `t8hink think` corrects `t8hink` and a digit in front of a typo makes it another word; a typo needs a letter, so a number alone is never changed. **Backspace** straight after puts back what you typed. Code, in a line or a block, is left as written. The list is read each time a document is opened or reloaded.
 
 The list learns from what you type. After a typo and its correction, **⌥⇧[** takes the last two words as the pair (`cluade claude`): the correction takes their place in the text, the list gets the line in place of any it had for that typo, and every open document corrects it from then on. **⌥⇧]** takes the two words as word endings (`tino tion` is learned as `-tino -tion`). Two words that differ only in their capitals (`BUt But`) are learned as written and matched exactly. A list that does not exist yet is made.
 

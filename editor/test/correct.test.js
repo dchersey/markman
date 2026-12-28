@@ -75,6 +75,23 @@ test("the last two words are learned as a typo and its correction", () => {
   assert.match(learnFrom("word, word").error, /typo/);
 });
 
+test("a digit is part of a word: a typo with one in it is listed, learned and corrected whole", () => {
+  const digits = readCorrections("teh the\nt8hink think\n911 912\n-8ng -ing\n");
+  assert.deepEqual([...digits.words], [["teh", "the"], ["t8hink", "think"]]);   // a number alone is no typo
+  const fixed = (typed) => { const fix = correct(digits, typed); return fix ? typed.slice(0, typed.length - fix.length) + fix.text : typed; };
+  assert.equal(fixed("I t8hink"), "I think");
+  assert.equal(fixed("T8hink"), "Think");
+  assert.equal(fixed("in 2024 teh"), "in 2024 the");
+  assert.equal(fixed("call 911"), "call 911");
+  assert.equal(fixed("room 8teh"), "room 8teh");    // one word, and not a listed one
+  assert.equal(fixed("go8ng"), "going");
+  // learned whole, not from the digit on ("hink think")
+  assert.deepEqual(learnFrom("I t8hink think "), { key: "t8hink", line: "t8hink think", cased: false, length: 13, text: "think " });
+  assert.deepEqual(learnFrom("x 8ng ing", true), { key: "-8ng", line: "-8ng -ing", cased: false, length: 7, text: "" });
+  assert.match(learnFrom("call 911 912").error, /number/);
+  assert.match(learnFrom("x 00 000", true).error, /number/);
+});
+
 test("word endings are learned, and both are taken out of the text", () => {
   assert.deepEqual(learnFrom("x tino tion", true), { key: "-tino", line: "-tino -tion", cased: false, length: 9, text: "" });
   assert.deepEqual(learnFrom("Tino TION ", true), { key: "-tino", line: "-tino -tion", cased: false, length: 10, text: "" });
@@ -121,4 +138,7 @@ test("in the editor a space corrects; Backspace straight after puts back what wa
   assert.equal(type("```\nteh\n```\n", "teh").handled, false);
   assert.equal(type("so `teh`\n", "teh").handled, false);
   assert.equal(type("fine words\n", "words").handled, false);
+  // a digit in front makes it another word
+  assert.equal(type("room 8teh\n", "8teh").handled, false);
+  assert.equal(type("in 2024 teh\n", "teh").markdown, "in 2024 the \n");
 });

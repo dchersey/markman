@@ -19,9 +19,12 @@ struct TyposTests {
         precondition(Typos.learnable(key:"BUt", line:"BUt But", cased:true))
         precondition(Typos.learnable(key:"-tino", line:"-tino -tion", cased:false))
         precondition(Typos.learnable(key:"dont", line:"dont don't", cased:false))
+        // a digit is part of a word; a number alone is no typo
+        precondition(Typos.learnable(key:"t8hink", line:"t8hink think", cased:false))
+        precondition(Typos.learnable(key:"-8ng", line:"-8ng -ing", cased:false))
         for (key, line, cased) in [
             ("one", "one", false), ("three", "three word line", false), ("same", "same same", false),
-            ("Teh", "Teh the", false), ("teh", "teh the", true), ("a1", "a1 b2", false),
+            ("Teh", "Teh the", false), ("teh", "teh the", true), ("911", "911 912", false), ("-00", "-00 -000", false),
             ("-tino", "-tino tion", false), ("-TINO", "-TINO -tion", false), ("x", "x -> rm", false),
             ("other", "teh the", false), ("teh", "teh the\nrm it", false), ("#", "# teh", false),
             (String(repeating:"a", count:60), String(repeating:"a", count:60) + " " + String(repeating:"b", count:60), false),

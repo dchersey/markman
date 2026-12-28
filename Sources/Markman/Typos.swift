@@ -18,11 +18,12 @@ struct Typos: Sendable {
 
     /// Whether this is a line the editor learns, with the typo it is for: `teh` and
     /// `teh the`, `BUt` and `BUt But` (matched exactly), `-tino` and `-tino -tion`.
+    /// A word is letters, digits and apostrophes (`t8hink think`); the typo has a letter.
     static func learnable(key: String, line: String, cased: Bool) -> Bool {
         guard line.utf8.count <= 80,
-              let found = line.wholeMatch(of: #/(-?)([A-Za-z']+) (-?)([A-Za-z']+)/#) else { return false }
+              let found = line.wholeMatch(of: #/(-?)([A-Za-z0-9']+) (-?)([A-Za-z0-9']+)/#) else { return false }
         let (_, dash, typo, other, right) = found.output
-        guard dash == other, typo != right else { return false }
+        guard dash == other, typo != right, typo.contains(where: { $0.isASCII && $0.isLetter }) else { return false }
         if dash == "-" { return !cased && line == line.lowercased() && key == "-" + typo }
         if cased { return typo.lowercased() == right.lowercased() && key == typo }
         return typo == typo.lowercased() && key == typo

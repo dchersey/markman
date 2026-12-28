@@ -107,11 +107,12 @@ def application(args):
             return ""
 
     def learnable(key, line, cased):
-        found = re.fullmatch(r"(-?)([A-Za-z']+) (-?)([A-Za-z']+)", line)
+        # a word is letters, digits and apostrophes ("t8hink think"); the typo has a letter
+        found = re.fullmatch(r"(-?)([A-Za-z0-9']+) (-?)([A-Za-z0-9']+)", line)
         if len(line.encode()) > 80 or not found:
             return False
         dash, typo, other, right = found.groups()
-        if dash != other or typo == right:
+        if dash != other or typo == right or not re.search(r"[A-Za-z]", typo):
             return False
         if dash == "-":
             return not cased and line == line.lower() and key == "-" + typo
