@@ -238,9 +238,14 @@ function toKind(from, to) {
   return sequence(...leave, ...enter);
 }
 
-/** The next kind of line (or the one before); `kinds` is the round, for an editor without some. */
+/**
+ * The next kind of line (or the one before); `kinds` is the round, for an editor
+ * without some. A heading is made text first, whichever way the round goes: the
+ * next press goes on from there.
+ */
 export function cycleKind(direction, kinds = KINDS) {
   return (state, dispatch) => {
+    if (plainBlock(state, dispatch)) return true;
     const from = kindAt(state.selection.$from);
     // (a line of a kind that is not in the round, read from a file: the round starts over)
     const at = kinds.indexOf(from);

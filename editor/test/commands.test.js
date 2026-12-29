@@ -85,6 +85,21 @@ test("numbering past nine keeps what an item holds inside it", () => {
   assert.equal(new Doc(out).state.doc.firstChild.lastChild.childCount, 2);
 });
 
+test("a heading is made text by the first press, either way, and the round goes on from there", () => {
+  for (const direction of [1, -1]) {
+    const doc = new Doc("# Title\n\n### Head\n\nafter\n").at("Head").run(c.cycleKind(direction));
+    assert.equal(doc.markdown, "# Title\n\nHead\n\nafter\n");
+    assert.equal(doc.run(c.cycleKind(direction)).markdown, direction > 0 ? "# Title\n\n- Head\n\nafter\n" : "# Title\n\n```\nHead\n```\n\nafter\n");
+  }
+  // in a quote it is the quote's text, and stays in it
+  const said = new Doc("> ## Head\n").at("Head").run(c.cycleKind(1));
+  assert.equal(said.markdown, "> Head\n");
+  // every heading of a selection, and one undo takes it back
+  const both = new Doc("## One\n\n### Two\n\nafter\n").at("One", "Two").run(c.cycleKind(1));
+  assert.equal(both.markdown, "One\n\nTwo\n\nafter\n");
+  assert.equal(both.run(undo).markdown, "## One\n\n### Two\n\nafter\n");
+});
+
 test("the kind of a line goes round: text, bullet, number, to-do, quote, code, text", () => {
   const doc = new Doc("line\n").at("line");
   const seen = [];
